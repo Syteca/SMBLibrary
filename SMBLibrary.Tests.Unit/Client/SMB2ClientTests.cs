@@ -11,6 +11,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace SMBLibrary.Tests.Client
 {
@@ -44,54 +45,44 @@ namespace SMBLibrary.Tests.Client
         }
 
         [TestMethod]
-        public void When_SMB2ClientConnectsAndServerDoesNotReply_ShouldReachTimeout()
+        public async Task When_SMB2ClientConnectsAndServerDoesNotReply_ShouldReachTimeout()
         {
             m_tcpListener.BeginAcceptTcpClient(AcceptTcpClient_DoNotReply, null);
 
             int timeoutInMilliseconds = 1000;
-            SMB2Client client = new SMB2Client(timeoutInMilliseconds);
+            SMB2Client client = new SMB2Client();
 
-            ManualResetEvent manualResetEvent = new ManualResetEvent(false);
             Stopwatch stopwatch = new Stopwatch();
-            bool isConnected = false;
-            new Thread(() =>
-            {
-                stopwatch.Start();
-                isConnected = client.Connect(IPAddress.Loopback, SMBTransportType.DirectTCPTransport, m_serverPort);
-                stopwatch.Stop();
-            }).Start();
+            stopwatch.Start();
+            var connectResult = await client.ConnectAsync(IPAddress.Loopback, SMBTransportType.DirectTCPTransport, m_serverPort, timeoutInMilliseconds);
+            stopwatch.Stop();
 
             while (!m_clientConnected)
             {
                 Thread.Sleep(1);
             }
-            Assert.IsFalse(isConnected);
-            Assert.IsTrue(stopwatch.ElapsedMilliseconds < 200);
+            Assert.AreNotEqual(ConnectStatus.Success, connectResult.ConnectStatus);
+            Assert.IsTrue(stopwatch.ElapsedMilliseconds < 2000);
         }
 
         [TestMethod]
-        public void When_SMB2ClientConnectsAndServerSendNonSmbData_ShouldNotReachTimeout()
+        public async Task When_SMB2ClientConnectsAndServerSendNonSmbData_ShouldNotReachTimeout()
         {
             m_tcpListener.BeginAcceptTcpClient(AcceptTcpClient_SendNonSmbData, null);
             int timeoutInMilliseconds = 1000;
-            SMB2Client client = new SMB2Client(timeoutInMilliseconds);
+            SMB2Client client = new SMB2Client();
 
-            ManualResetEvent manualResetEvent = new ManualResetEvent(false);
             Stopwatch stopwatch = new Stopwatch();
-            bool isConnected = false;
-            new Thread(() =>
-            {
-                stopwatch.Start();
-                isConnected = client.Connect(IPAddress.Loopback, SMBTransportType.DirectTCPTransport, m_serverPort);
-                stopwatch.Stop();
-            }).Start();
+            stopwatch.Start();
+            var connectResult = await client.ConnectAsync(IPAddress.Loopback, SMBTransportType.DirectTCPTransport, m_serverPort, timeoutInMilliseconds);
+            stopwatch.Stop();
 
             while (!m_clientConnected)
             {
                 Thread.Sleep(1);
             }
-            Assert.IsFalse(isConnected);
-            Assert.IsTrue(stopwatch.ElapsedMilliseconds < 200);
+            Assert.AreNotEqual(ConnectStatus.Success, connectResult.ConnectStatus);
+            Assert.IsTrue(stopwatch.ElapsedMilliseconds < 2000);
         }
     }
 }

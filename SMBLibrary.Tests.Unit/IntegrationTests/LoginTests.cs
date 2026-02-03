@@ -11,6 +11,7 @@ using SMBLibrary.Client;
 using SMBLibrary.Server;
 using System;
 using System.Net;
+using System.Threading.Tasks;
 
 namespace SMBLibrary.Tests.IntegrationTests
 {
@@ -40,48 +41,52 @@ namespace SMBLibrary.Tests.IntegrationTests
         }
 
         [TestMethod]
-        public void When_ValidCredentialsProvided_LoginSucceed()
+        public async Task When_ValidCredentialsProvided_LoginSucceed()
         {
             // Arrange
             SMB2Client client = new SMB2Client();
-            client.Connect(IPAddress.Loopback, SMBTransportType.DirectTCPTransport, m_serverPort);
+            var connectResult = await client.ConnectAsync(IPAddress.Loopback, SMBTransportType.DirectTCPTransport, m_serverPort, SMB2Client.DefaultResponseTimeoutInMilliseconds);
+            Assert.AreEqual(ConnectStatus.Success, connectResult.ConnectStatus);
 
             // Act
-            NTStatus status = client.Login("", "John", "password");
+            NTStatus status = await client.LoginAsync("", "John", "password");
 
             // Assert
             Assert.AreEqual(NTStatus.STATUS_SUCCESS, status);
         }
 
         [TestMethod]
-        public void When_ClientDisconnectAndReconnect_LoginSucceed()
+        public async Task When_ClientDisconnectAndReconnect_LoginSucceed()
         {
             // Arrange
             SMB2Client client = new SMB2Client();
-            client.Connect(IPAddress.Loopback, SMBTransportType.DirectTCPTransport, m_serverPort);
+            var connectResult = await client.ConnectAsync(IPAddress.Loopback, SMBTransportType.DirectTCPTransport, m_serverPort, SMB2Client.DefaultResponseTimeoutInMilliseconds);
+            Assert.AreEqual(ConnectStatus.Success, connectResult.ConnectStatus);
 
             // Act
-            NTStatus status = client.Login("", "John", "password");
+            NTStatus status = await client.LoginAsync("", "John", "password");
             Assert.AreEqual(NTStatus.STATUS_SUCCESS, status);
-            status = client.Logoff();
+            status = await client.LogoffAsync();
             Assert.AreEqual(NTStatus.STATUS_SUCCESS, status);
-            client.Disconnect();
-            client.Connect(IPAddress.Loopback, SMBTransportType.DirectTCPTransport, m_serverPort);
-            status = client.Login("", "John", "password");
+            await client.DisconnectAsync();
+            connectResult = await client.ConnectAsync(IPAddress.Loopback, SMBTransportType.DirectTCPTransport, m_serverPort, SMB2Client.DefaultResponseTimeoutInMilliseconds);
+            Assert.AreEqual(ConnectStatus.Success, connectResult.ConnectStatus);
+            status = await client.LoginAsync("", "John", "password");
 
             // Assert
             Assert.AreEqual(NTStatus.STATUS_SUCCESS, status);
         }
 
         [TestMethod]
-        public void When_InvalidCredentialsProvided_LoginFails()
+        public async Task When_InvalidCredentialsProvided_LoginFails()
         {
             // Arrange
             SMB2Client client = new SMB2Client();
-            client.Connect(IPAddress.Loopback, SMBTransportType.DirectTCPTransport, m_serverPort);
+            var connectResult = await client.ConnectAsync(IPAddress.Loopback, SMBTransportType.DirectTCPTransport, m_serverPort, SMB2Client.DefaultResponseTimeoutInMilliseconds);
+            Assert.AreEqual(ConnectStatus.Success, connectResult.ConnectStatus);
 
             // Act
-            NTStatus status = client.Login("", "John", "Password");
+            NTStatus status = await client.LoginAsync("", "John", "Password");
 
             // Assert
             Assert.AreEqual(NTStatus.STATUS_LOGON_FAILURE, status);
