@@ -10,7 +10,7 @@ This document tracks modifications made by Syteca to the original SMBLibrary pro
 
 ## Version 1.5.5.1-syteca1 (2026-02-03)
 
-**Commit Range:** [432e879d..6a44631e](https://github.com/Syteca/SMBLibrary/compare/432e879d...6a44631e)
+**Commit Range:** [432e879d..2f5904d](https://github.com/Syteca/SMBLibrary/compare/432e879d...2f5904d)
 
 ### ⚠️ BREAKING CHANGES
 
@@ -81,6 +81,11 @@ This release contains **breaking changes** that require code modifications when 
   - `packages.lock.json` files for all projects (reproducible builds)
 
 ### Changed
+
+- **Test Framework Migration** ([commit 2f5904d](https://github.com/Syteca/SMBLibrary/commit/2f5904dd5f0f30685110cb89ba3907f03aea9c4b))
+  - Migrated from MSTest to xUnit for improved async testing support
+  - Updated all test assertions to xUnit syntax
+  - Affects development/testing only, not distributed library code
 
 - **ConnectionState Architecture** ([commit 4235421](https://github.com/Syteca/SMBLibrary/commit/42354211806d12844f8261757a1326107eee93ca))
   - Refactored from simple wrapper to sealed IDisposable class
