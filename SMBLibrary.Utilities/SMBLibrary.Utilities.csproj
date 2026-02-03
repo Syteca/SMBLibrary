@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
         <TargetFrameworks>net48;net8.0</TargetFrameworks>
-        <Copyright>Copyright © Tal Aloni 2005-2023</Copyright>
+        <Copyright>Copyright © Tal Aloni 2005-2023
+            Copyright © Syteca 2026
+        </Copyright>
         <NoWarn>$(NoWarn);S2933;IDISP006;S927;S1117</NoWarn>
     </PropertyGroup>
 </Project>

@@ -3,15 +3,18 @@
   <PropertyGroup>      
       <TargetFrameworks>net48;net8.0</TargetFrameworks>
       <AssemblyName>SMBLibrary.Win32</AssemblyName>
-    <Version>1.5.4</Version>
+    <Version>1.5.4-syteca1</Version>
     <NoWarn>1573;1591</NoWarn>
     <RootNamespace>SMBLibrary.Win32</RootNamespace>
     <Authors>Tal Aloni</Authors>
-    <Copyright>Copyright © Tal Aloni 2014-2025</Copyright>
+    <Copyright>Copyright © Tal Aloni 2014-2025
+        (Updated for compatibility with Syteca modifications 2026)
+    </Copyright>
     <PackageDescription>Windows specific extensions for SMBLibrary</PackageDescription>
     <PackageLicenseExpression>LGPL-3.0-or-later</PackageLicenseExpression>
-    <PackageProjectUrl>https://github.com/TalAloni/SMBLibrary</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/TalAloni/SMBLibrary</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/Syteca/SMBLibrary</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Syteca/SMBLibrary</RepositoryUrl>
+    <PackageReleaseNotes>Updated for compatibility with Syteca's modified SMBLibrary. See CHANGELOG.md for details. Original: https://github.com/TalAloni/SMBLibrary</PackageReleaseNotes>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
       <NoWarn>$(NoWarn);S2933;IDISP006;S927;S1117;S3925;CA1825;IDISP025;S1854;S2259;S1186;SYSLIB0021;S3247;S1481</NoWarn>
   </PropertyGroup>

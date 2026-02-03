@@ -3,7 +3,17 @@ About SMBLibrary:
 SMBLibrary is an open-source C# SMB 1.0/CIFS, SMB 2.0, SMB 2.1 and SMB 3.0 server and client implementation.  
 SMBLibrary gives .NET developers an easy way to share a directory / file system / virtual file system, with any operating system that supports the SMB protocol.  
 SMBLibrary is modular, you can take advantage of Integrated Windows Authentication and the Windows storage subsystem on a Windows host or use independent implementations that allow for cross-platform compatibility.  
-SMBLibrary shares can be accessed from any Windows version since Windows NT 4.0.  
+SMBLibrary shares can be accessed from any Windows version since Windows NT 4.0.
+
+Modified Version Notice:
+========================
+**This is a modified version maintained by Syteca.**  
+- **Original project:** https://github.com/TalAloni/SMBLibrary  
+- **Modified version:** https://github.com/Syteca/SMBLibrary  
+- **License:** LGPL-3.0-or-later  
+- **Modifications:** See [CHANGELOG.md](CHANGELOG.md) for detailed list of changes
+
+Key modifications include: modernized target frameworks (.NET 4.8/.NET 8.0), async API support, restructured build system, and enhanced package management.
 
 Supported SMB / CIFS transport methods:
 =======================================
