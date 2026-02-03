@@ -18,6 +18,9 @@
         <PackageReleaseNotes>Modified version by Syteca. See CHANGELOG.md for details. Original: https://github.com/TalAloni/SMBLibrary</PackageReleaseNotes>
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
         
+        <!-- Include README in package -->
+        <PackageReadmeFile>Readme.md</PackageReadmeFile>
+        
         <!-- Include symbols in package -->
         <IncludeSymbols>true</IncludeSymbols>
         <SymbolPackageFormat>snupkg</SymbolPackageFormat>
@@ -29,6 +32,11 @@
 
         <NoWarn>$(NoWarn);S1066;S2933;IDISP006;S927;S1117;S3925;CA1825;IDISP025;S1854;S2259;S1186;SYSLIB0021;CAC001;S3247;S1481;S1104;CS8619;S101;S1450;S125;S3442</NoWarn>
     </PropertyGroup>
+
+    <ItemGroup>
+        <None Include="..\Readme.md" Pack="true" PackagePath="\" />
+        <None Include="..\License.txt" Pack="true" PackagePath="\" />
+    </ItemGroup>
 
     <ItemGroup>
         <PackageReference Include="Microsoft.Bcl.AsyncInterfaces"/>

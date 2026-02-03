@@ -16,7 +16,13 @@
     <RepositoryUrl>https://github.com/Syteca/SMBLibrary</RepositoryUrl>
     <PackageReleaseNotes>Updated for compatibility with Syteca's modified SMBLibrary. See CHANGELOG.md for details. Original: https://github.com/TalAloni/SMBLibrary</PackageReleaseNotes>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageReadmeFile>Readme.md</PackageReadmeFile>
   </PropertyGroup>
+  
+  <ItemGroup>
+    <None Include="..\Readme.md" Pack="true" PackagePath="\" />
+    <None Include="..\License.txt" Pack="true" PackagePath="\" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\SMBLibrary\SMBLibrary.csproj" />

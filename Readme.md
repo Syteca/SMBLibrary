@@ -13,7 +13,14 @@ Modified Version Notice:
 - **License:** LGPL-3.0-or-later  
 - **Modifications:** See [CHANGELOG.md](CHANGELOG.md) for detailed list of changes
 
-Key modifications include: modernized target frameworks (.NET 4.8/.NET 8.0), async API support, restructured build system, and enhanced package management.
+**Key modifications:**
+- **API completely changed to async/await** - All synchronous methods removed
+- **Target frameworks updated** - Now requires .NET Framework 4.8 or .NET 8.0
+- **Namespace changes** - `Utilities.*` moved to `SMBLibrary.Utilities.*`
+- **Two-assembly deployment** - Ships SMBLibrary.dll + SMBLibrary.Utilities.dll
+- **Breaking changes** - Not compatible with code written for original version
+
+⚠️ **This is a breaking change release** - See CHANGELOG.md for migration guide.
 
 Supported SMB / CIFS transport methods:
 =======================================
@@ -67,23 +74,25 @@ You can share anything from actual directories to custom objects, as long as the
 
 Client code examples can be found [here](ClientExamples.md).
 
-NuGet Packages:
-===============
-[SMBLibrary](https://www.nuget.org/packages/SMBLibrary/) - Cross-platform server and client implementation.  
-[SMBLibrary.Win32](https://www.nuget.org/packages/SMBLibrary.Win32/) - Allows utilizing Integrated Windows Authentication and/or the Windows storage subsystem on a Windows host.  
-[SMBLibrary.Adapters](https://www.nuget.org/packages/SMBLibrary.Adapters/) - IFileSystem to INTFileStore adapter for SMBLibrary.  
+Building:
+=========
+See [BUILDING.md](BUILDING.md) for build and test instructions.
 
 Licensing:
 ==========
-A commercial license of SMBLibrary is available for a fee.  
-This is intended for companies who are unable to use the LGPL version.  
-Please contact me for additional details.  
+This modified version is distributed under LGPL-3.0-or-later license.
+
+**Note:** The original SMBLibrary project by Tal Aloni offers a commercial license for a fee, intended for companies unable to use the LGPL version. For information about the original project's commercial licensing, contact Tal Aloni directly. Syteca's modifications are provided under LGPL only.
 
 Contributions:
 ==============
-If you choose to make a contribution to this project, you must agree to irrevocably assign to SMBLibrary and/or Tal Aloni all worldwide copyright and intellectual property rights in and to your contribution, effective upon submission.  
+**For Syteca's modified version:** All contributions must be submitted under LGPL-3.0-or-later license. By contributing, you agree that your contributions will be licensed under the same license as this project.
+
+**For the original project:** If you choose to make a contribution to the original SMBLibrary project by Tal Aloni, you must agree to irrevocably assign to SMBLibrary and/or Tal Aloni all worldwide copyright and intellectual property rights in and to your contribution, effective upon submission.
 
 Contact:
 ========
-If you have any question, feel free to contact me.  
-Tal Aloni <tal.aloni.il@gmail.com>
+**For this modified version:** Issues and questions about Syteca's modifications should be directed to https://github.com/Syteca/SMBLibrary/issues
+
+**For the original project:** Tal Aloni <tal.aloni.il@gmail.com>  
+Original project: https://github.com/TalAloni/SMBLibrary

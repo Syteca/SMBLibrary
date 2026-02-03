@@ -8,89 +8,115 @@ This document tracks modifications made by Syteca to the original SMBLibrary pro
 
 ---
 
-## Version 1.5.5.1-syteca1 (2026)
+## Version 1.5.5.1-syteca1 (2026-02-03)
 
-### Project Restructuring
-- **Moved Utilities to separate assembly** (`SMBLibrary.Utilities.csproj`)
-  - Extracted utility classes from main library to separate project
-  - **Changed deployment model:** Now ships as two separate assemblies (SMBLibrary.dll + SMBLibrary.Utilities.dll) in one NuGet package
-  - **Previous model:** Used ILRepack to merge into single assembly at build time
-  - Both assemblies are included in the SMBLibrary NuGet package via PrivateAssets
-  - Updated namespaces: `Utilities.*` → `SMBLibrary.Utilities.*`
+**Commit Range:** [432e879d..6a44631e](https://github.com/Syteca/SMBLibrary/compare/432e879d...6a44631e)
 
-- **Updated target frameworks**
-  - Changed from: .NET 2.0, .NET 4.0, .NET Standard 2.0
-  - Changed to: .NET 4.8, .NET 8.0
-  - Modernized to support current .NET ecosystem
+### ⚠️ BREAKING CHANGES
 
-- **Renamed test project** `SMBLibrary.Tests` → `SMBLibrary.Tests.Unit`
-  - Better reflects project purpose
-  - Maintains all existing tests
+This release contains **breaking changes** that require code modifications when upgrading:
 
-### Build System Improvements
-- **Added Central Package Management**
-  - Introduced `Directory.Build.props` for common project settings
-  - Introduced `Directory.Packages.props` for centralized NuGet package version management
-  - Added `packages.lock.json` for all projects (reproducible builds)
+1. **Synchronous API Removed - Async Only** ([commit 4235421](https://github.com/Syteca/SMBLibrary/commit/42354211806d12844f8261757a1326107eee93ca))
+   - **Removed:** All synchronous methods (`Connect()`, `Login()`, `Logoff()`, `Disconnect()`, `TreeConnect()`, etc.)
+   - **Added:** Async-only API (`ConnectAsync()`, `LoginAsync()`, `LogoffAsync()`, `DisconnectAsync()`, `TreeConnectAsync()`, etc.)
+   - **Impact:** All client code must be updated to use async/await patterns
+   - **Migration Guide:** See [ClientExamples.md](ClientExamples.md) for complete async examples
 
-- **Enhanced package configuration**
+2. **Target Framework Changes**
+   - **Removed Support:** .NET Framework 2.0, .NET Framework 4.0, .NET Standard 2.0
+   - **Added Support:** .NET Framework 4.8, .NET 8.0
+   - **Impact:** Projects targeting older frameworks cannot use this version
+   - **Reason:** Modern async/await features require newer framework versions
+
+3. **Namespace Changes**
+   - **Old:** `Utilities.*`
+   - **New:** `SMBLibrary.Utilities.*`
+   - **Impact:** Update all `using` statements referencing utility classes
+   - **Affected Classes:** 
+     - `Utilities.ByteUtils.*` → `SMBLibrary.Utilities.ByteUtils.*`
+     - `Utilities.Conversion.*` → `SMBLibrary.Utilities.Conversion.*`
+     - `Utilities.Cryptography.*` → `SMBLibrary.Utilities.Cryptography.*`
+     - `Utilities.Generics.*` → `SMBLibrary.Utilities.Generics.*`
+     - `Utilities.Threading.*` → `SMBLibrary.Utilities.Threading.*`
+   - **Note:** These classes are for internal library use; most users won't reference them directly
+
+4. **Deployment Model Change**
+   - **Old:** Single merged assembly (SMBLibrary.dll via ILRepack)
+   - **New:** Two assemblies (SMBLibrary.dll + SMBLibrary.Utilities.dll)
+   - **Impact:** Deployment scripts must include both DLLs; both ship in single NuGet package
+
+5. **Test Project Renamed**
+   - **Old:** `SMBLibrary.Tests`
+   - **New:** `SMBLibrary.Tests.Unit`
+   - **Impact:** CI/CD pipelines referencing old test project name must be updated
+
+### Added
+
+- **New Async Interfaces**
+  - `ISMBClientAsync` - Async methods for SMB client operations
+  - `ISMBFileStoreAsync` - Async methods for file store operations  
+  - `INTFileStoreAsync` - Async methods for NT file store operations
+  
+- **SMB2Client Async Methods**
+  - `ConnectAsync()` - Asynchronous connection establishment with pipeline-based socket handling
+  - `LoginAsync()` - Asynchronous authentication
+  - `LogoffAsync()` - Asynchronous session termination
+  - `DisconnectAsync()` - Asynchronous disconnection with proper cleanup
+  - `TreeConnectAsync()` - Asynchronous tree connection with tuple return values
+  - `ListSharesAsync()` - Asynchronous share enumeration
+  
+- **SMB2FileStore Async Methods**
+  - `CreateFileAsync()` - Returns tuple `(NTStatus, handle, FileStatus)` instead of out parameters
+  - `CloseFileAsync()` - Asynchronous file closure
+  - `ReadFileAsync()` - Returns tuple `(NTStatus, byte[])` instead of out parameters
+  - `WriteFileAsync()` - Returns tuple `(NTStatus, bytesWritten)` instead of out parameters
+  - `QueryDirectoryAsync()`, `SetFileInformationAsync()`, and other async file operations
+
+- **New Utility Classes**
+  - `CancellationTokenTaskSource` - Helper for async operations with cancellation token support
+  
+- **Central Package Management**
+  - `Directory.Build.props` - Common project settings (LangVersion, lock files)
+  - `Directory.Packages.props` - Centralized NuGet package version management
+  - `packages.lock.json` files for all projects (reproducible builds)
+
+### Changed
+
+- **ConnectionState Architecture** ([commit 4235421](https://github.com/Syteca/SMBLibrary/commit/42354211806d12844f8261757a1326107eee93ca))
+  - Refactored from simple wrapper to sealed IDisposable class
+  - Added state machine for connection lifecycle management
+  - Constructor signature changed to accept event handlers
+  - Now includes pipeline-based async packet processing
+
+- **API Return Patterns**
+  - Replaced `out` parameters with tuple return values for cleaner async code
+  - Example: `CreateFile(out handle, out status, ...)` → `(status, handle, fileStatus) = await CreateFileAsync(...)`
+
+- **Build Configuration**
   - Enabled deterministic builds (`Deterministic=true`, `ContinuousIntegrationBuild=true`)
   - Added symbol package generation (`.snupkg` format)
   - Included PDB files in package output for better debugging
+  - Removed ILRepack dependency in favor of MSBuild targets
 
-- **Removed ILRepack dependency**
-  - No longer merges Utilities into main assembly
-  - Both SMBLibrary.dll and SMBLibrary.Utilities.dll are now deployed separately
-  - Utilities assembly is included in NuGet package automatically via MSBuild targets
-  - Improved cross-platform build compatibility
+### Removed
 
-### Async API Support
-- **Added async interfaces and implementations**
-  - New interface: `ISMBClientAsync` - Async methods for SMB client operations
-  - New interface: `ISMBFileStoreAsync` - Async methods for file store operations
-  - New interface: `INTFileStoreAsync` - Async methods for NT file store operations
-  
-- **Enhanced SMB2Client with async methods**
-  - `ConnectAsync()` - Asynchronous connection establishment
-  - `LoginAsync()` - Asynchronous authentication
-  - `LogoffAsync()` - Asynchronous session termination
-  - `DisconnectAsync()` - Asynchronous disconnection
-  - `TreeConnectAsync()` - Asynchronous tree connection
-  - Additional async operations for file operations
+- **All synchronous methods** from SMB2Client and SMB2FileStore
+- **ILRepack post-build merging** - Now ships two separate assemblies
+- **Support for legacy frameworks** - .NET 2.0, 4.0, .NET Standard 2.0
 
-- **Enhanced SMB2FileStore with async methods**
-  - `CreateFileAsync()` - Asynchronous file creation
-  - `CloseFileAsync()` - Asynchronous file closure
-  - `ReadFileAsync()` - Asynchronous file reading
-  - `WriteFileAsync()` - Asynchronous file writing
-  - Additional async methods for file system operations
+### Dependencies
 
-### New Utilities
-- **Added `CancellationTokenTaskSource`**
-  - Helper class for async operations with cancellation token support
-  - Improves async/await pattern implementation
+- Updated `Microsoft.Bcl.AsyncInterfaces` to 8.0.0 (latest stable, required for async/await support)
+- Updated `System.Buffers` to 4.6.0 (performance improvements for memory operations)
+- Updated `System.IO.Pipelines` to 8.0.0 (required for pipeline-based socket handling in async implementation)
+- All versions selected for compatibility with both .NET Framework 4.8 and .NET 8.0
 
-### Dependency Updates
-- Updated `Microsoft.Bcl.AsyncInterfaces` to 8.0.0
-- Updated `System.Buffers` to 4.6.0
-- Updated `System.IO.Pipelines` to 8.0.0
+### Infrastructure
 
-### Dependency Package Updates
-- **SMBLibrary.Win32** and **SMBLibrary.Adapters**
-  - Updated for compatibility with modified SMBLibrary
-  - Changed target frameworks to match: .NET 4.8, .NET 8.0
-  - Updated project references to new assembly structure
-  - No significant code changes, but no longer compatible with original SMBLibrary due to framework and dependency changes
-  - Added to packages.lock.json for reproducible builds
-
-### Copyright Updates
-- Added "Copyright © Syteca 2026" to project metadata
-- Preserved original copyright "Copyright © Tal Aloni 2014-2025"
-
-### Code Quality
-- Fixed namespace inconsistencies after utility extraction
-- Maintained backward compatibility for synchronous APIs
-- Preserved all existing functionality
+- Moved Utilities to separate assembly - now ships as two DLLs in one NuGet package
+- Renamed test project: `SMBLibrary.Tests` → `SMBLibrary.Tests.Unit`
+- Updated solution structure with SolutionItems folder for central build configurations
+- Added `AssemblyInfo.cs` with `InternalsVisibleTo("SMBLibrary.Tests.Unit")` for test access to internal types
 
 ---
 
