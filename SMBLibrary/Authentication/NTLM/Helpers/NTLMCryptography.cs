@@ -9,6 +9,8 @@ using System.Globalization;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
+using SMBLibrary.Utilities.ByteUtils;
+using SMBLibrary.Utilities.Conversion;
 using Utilities;
 
 namespace SMBLibrary.Authentication.NTLM

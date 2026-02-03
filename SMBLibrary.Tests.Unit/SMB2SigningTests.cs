@@ -6,6 +6,7 @@
  */
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SMBLibrary.SMB2;
+using SMBLibrary.Utilities.ByteUtils;
 using Utilities;
 
 namespace SMBLibrary.Tests

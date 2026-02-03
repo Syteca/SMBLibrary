@@ -6,6 +6,8 @@
  */
 using System;
 using System.Security.Cryptography;
+using SMBLibrary.Utilities.ByteUtils;
+using SMBLibrary.Utilities.Conversion;
 using Utilities;
 
 namespace SMBLibrary.Authentication.NTLM

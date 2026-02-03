@@ -7,6 +7,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using SMBLibrary.Utilities.ByteUtils;
 using Utilities;
 
 namespace SMBLibrary.Authentication.GSSAPI

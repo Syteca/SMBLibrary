@@ -10,6 +10,7 @@ using System.Text;
 using SMBLibrary.Authentication.GSSAPI;
 using SMBLibrary.Authentication.NTLM;
 using SMBLibrary.SMB1;
+using SMBLibrary.Utilities.ByteUtils;
 using Utilities;
 
 namespace SMBLibrary.Server.SMB1

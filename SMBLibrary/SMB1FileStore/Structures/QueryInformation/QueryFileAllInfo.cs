@@ -6,6 +6,7 @@
  */
 using System;
 using System.Collections.Generic;
+using SMBLibrary.Utilities.ByteUtils;
 using Utilities;
 
 namespace SMBLibrary.SMB1

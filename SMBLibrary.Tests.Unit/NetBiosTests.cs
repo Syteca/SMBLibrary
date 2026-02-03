@@ -7,6 +7,7 @@
 using System;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using SMBLibrary.NetBios;
+using SMBLibrary.Utilities.ByteUtils;
 using Utilities;
 
 namespace SMBLibrary.Tests

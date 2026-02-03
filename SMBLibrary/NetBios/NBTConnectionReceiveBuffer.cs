@@ -9,6 +9,7 @@ using System;
 using System.Buffers;
 #endif
 using System.IO;
+using SMBLibrary.Utilities.ByteUtils;
 using Utilities;
 
 namespace SMBLibrary.NetBios

@@ -5,6 +5,8 @@
  * either version 3 of the License, or (at your option) any later version.
  */
 using System.Security.Cryptography;
+using SMBLibrary.Utilities.ByteUtils;
+using SMBLibrary.Utilities.Conversion;
 using Utilities;
 
 namespace SMBLibrary.SMB1

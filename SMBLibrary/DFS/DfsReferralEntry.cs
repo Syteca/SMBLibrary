@@ -5,6 +5,7 @@
  * either version 3 of the License, or (at your option) any later version.
  */
 using System.IO;
+using SMBLibrary.Utilities.Conversion;
 using Utilities;
 
 namespace SMBLibrary.DFS

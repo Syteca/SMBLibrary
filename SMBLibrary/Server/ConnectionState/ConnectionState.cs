@@ -10,6 +10,7 @@ using System.Net;
 using System.Net.Sockets;
 using SMBLibrary.Authentication.GSSAPI;
 using SMBLibrary.NetBios;
+using SMBLibrary.Utilities.Generics;
 using Utilities;
 
 namespace SMBLibrary.Server

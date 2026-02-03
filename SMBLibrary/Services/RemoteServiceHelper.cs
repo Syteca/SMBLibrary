@@ -8,6 +8,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using SMBLibrary.RPC;
+using SMBLibrary.Utilities.ByteUtils;
 using Utilities;
 
 namespace SMBLibrary.Services

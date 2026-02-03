@@ -7,6 +7,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using SMBLibrary.Utilities.Conversion;
 using Utilities;
 
 namespace SMBLibrary.SMB1

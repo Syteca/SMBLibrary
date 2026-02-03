@@ -8,6 +8,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using SMBLibrary.SMB1;
+using SMBLibrary.Utilities.ByteUtils;
 using Utilities;
 
 namespace SMBLibrary.Server.SMB1

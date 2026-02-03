@@ -8,6 +8,8 @@ using System;
 using System.Collections.Generic;
 using SMBLibrary.Authentication;
 using SMBLibrary.SMB2;
+using SMBLibrary.Utilities.ByteUtils;
+using SMBLibrary.Utilities.Conversion;
 using Utilities;
 
 namespace SMBLibrary.Server.SMB2

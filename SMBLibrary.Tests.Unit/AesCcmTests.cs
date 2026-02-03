@@ -5,6 +5,8 @@
  * either version 3 of the License, or (at your option) any later version.
  */
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using SMBLibrary.Utilities.ByteUtils;
+using SMBLibrary.Utilities.Cryptography;
 using Utilities;
 
 namespace SMBLibrary.Tests

@@ -16,6 +16,7 @@ using SMBLibrary;
 using SMBLibrary.Authentication.GSSAPI;
 using SMBLibrary.Authentication.NTLM;
 using SMBLibrary.Server;
+using SMBLibrary.Utilities.Generics;
 using SMBLibrary.Win32;
 using SMBLibrary.Win32.Security;
 using Utilities;

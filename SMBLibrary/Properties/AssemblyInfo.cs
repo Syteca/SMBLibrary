@@ -1,3 +1,3 @@
 using System.Runtime.CompilerServices;
 
-[assembly: InternalsVisibleTo("SMBLibrary.Tests.Unit.Unit")]
+[assembly: InternalsVisibleTo("SMBLibrary.Tests.Unit")]
