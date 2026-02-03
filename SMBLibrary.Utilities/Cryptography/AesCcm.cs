@@ -1,14 +1,17 @@
 /* Copyright (C) 2020 Tal Aloni <tal.aloni.il@gmail.com>. All rights reserved.
- * 
+ *
  * You can redistribute this program and/or modify it under the terms of
  * the GNU Lesser Public License as published by the Free Software Foundation,
  * either version 3 of the License, or (at your option) any later version.
  */
+
 using System;
 using System.IO;
 using System.Security.Cryptography;
+using SMBLibrary.Utilities.ByteUtils;
+using SMBLibrary.Utilities.Conversion;
 
-namespace Utilities
+namespace SMBLibrary.Utilities.Cryptography
 {
     /// <summary>
     /// Implements the Counter with CBC-MAC (CCM) detailed in RFC 3610
@@ -26,16 +29,16 @@ namespace Utilities
                 }
 
                 byte[] associatedDataLength = BigEndianConverter.GetBytes((ushort)associatedData.Length);
-                messageToAuthenticate = ByteUtils.Concatenate(messageToAuthenticate, associatedDataLength);
-                messageToAuthenticate = ByteUtils.Concatenate(messageToAuthenticate, associatedData);
+                messageToAuthenticate = ByteUtils.ByteUtils.Concatenate(messageToAuthenticate, associatedDataLength);
+                messageToAuthenticate = ByteUtils.ByteUtils.Concatenate(messageToAuthenticate, associatedData);
                 int associatedDataPaddingLength = (16 - (messageToAuthenticate.Length % 16)) % 16;
-                messageToAuthenticate = ByteUtils.Concatenate(messageToAuthenticate, new byte[associatedDataPaddingLength]);
+                messageToAuthenticate = ByteUtils.ByteUtils.Concatenate(messageToAuthenticate, new byte[associatedDataPaddingLength]);
             }
 
-            messageToAuthenticate = ByteUtils.Concatenate(messageToAuthenticate, data);
+            messageToAuthenticate = ByteUtils.ByteUtils.Concatenate(messageToAuthenticate, data);
 
             int dataPaddingLength = (16 - (messageToAuthenticate.Length % 16)) % 16;
-            messageToAuthenticate = ByteUtils.Concatenate(messageToAuthenticate, new byte[dataPaddingLength]);
+            messageToAuthenticate = ByteUtils.ByteUtils.Concatenate(messageToAuthenticate, new byte[dataPaddingLength]);
 
             byte[] encrypted = AesEncrypt(key, new byte[16], messageToAuthenticate, CipherMode.CBC);
 
@@ -57,8 +60,8 @@ namespace Utilities
             byte[] keyStream = BuildKeyStream(key, nonce, data.Length);
 
             byte[] mac = CalculateMac(key, nonce, data, associatedData, signatureLength);
-            signature = ByteUtils.XOR(keyStream, 0, mac, 0, mac.Length);
-            return ByteUtils.XOR(data, 0, keyStream, 16, data.Length);
+            signature = ByteUtils.ByteUtils.XOR(keyStream, 0, mac, 0, mac.Length);
+            return ByteUtils.ByteUtils.XOR(data, 0, keyStream, 16, data.Length);
         }
 
         public static byte[] DecryptAndAuthenticate(byte[] key, byte[] nonce, byte[] encryptedData, byte[] associatedData, byte[] signature)
@@ -75,11 +78,11 @@ namespace Utilities
 
             byte[] keyStream = BuildKeyStream(key, nonce, encryptedData.Length);
 
-            byte[] data = ByteUtils.XOR(encryptedData, 0, keyStream, 16, encryptedData.Length);
+            byte[] data = ByteUtils.ByteUtils.XOR(encryptedData, 0, keyStream, 16, encryptedData.Length);
 
             byte[] mac = CalculateMac(key, nonce, data, associatedData, signature.Length);
-            byte[] expectedSignature = ByteUtils.XOR(keyStream, 0, mac, 0, mac.Length);
-            if (!ByteUtils.AreByteArraysEqual(expectedSignature, signature))
+            byte[] expectedSignature = ByteUtils.ByteUtils.XOR(keyStream, 0, mac, 0, mac.Length);
+            if (!ByteUtils.ByteUtils.AreByteArraysEqual(expectedSignature, signature))
             {
                 throw new CryptographicException("The computed authentication value did not match the input");
             }

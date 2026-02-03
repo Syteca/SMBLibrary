@@ -1,10 +1,12 @@
 /* Based on https://stackoverflow.com/a/30123190/3419770
  */
+
 using System;
 using System.IO;
 using System.Security.Cryptography;
+using SMBLibrary.Utilities.ByteUtils;
 
-namespace Utilities
+namespace SMBLibrary.Utilities.Cryptography
 {
     public static class AesCmac
     {
@@ -44,7 +46,7 @@ namespace Utilities
                 byte[] padding = new byte[16 - data.Length % 16];
                 padding[0] = 0x80;
 
-                data = ByteUtils.Concatenate(data, padding);
+                data = ByteUtils.ByteUtils.Concatenate(data, padding);
 
                 // and exclusive-OR'ed with K2
                 for (int j = 0; j < SecondSubkey.Length; j++)
