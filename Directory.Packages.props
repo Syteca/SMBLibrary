@@ -1,0 +1,11 @@
+<Project>
+    <ItemGroup>
+        <PackageVersion Include="Microsoft.Bcl.AsyncInterfaces" Version="8.0.0"/>
+        <PackageVersion Include="System.Buffers" Version="4.6.0"/>
+        <PackageVersion Include="System.IO.Pipelines" Version="8.0.0" />
+        <PackageVersion Include="DiskAccessLibrary" Version="1.6.1" />
+        <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="16.11.0" />
+        <PackageVersion Include="MSTest.TestAdapter" Version="2.2.10" />
+        <PackageVersion Include="MSTest.TestFramework" Version="2.2.10" />
+    </ItemGroup>
+</Project>

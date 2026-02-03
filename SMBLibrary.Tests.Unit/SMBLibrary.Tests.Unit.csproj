@@ -1,0 +1,24 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFrameworks>net48;net8.0</TargetFrameworks>
+        <RootNamespace>SMBLibrary.Tests</RootNamespace>
+        <OutputType>Library</OutputType>
+        <PackageId>SMBLibrary.Tests.Unit</PackageId>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\SMBLibrary.Win32\SMBLibrary.Win32.csproj"/>
+        <ProjectReference Include="..\SMBLibrary\SMBLibrary.csproj"/>
+    </ItemGroup>
+
+    <ItemGroup Condition="'$(Configuration)' != 'Release'">
+        <ProjectReference Include="..\Utilities\Utilities.csproj"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.NET.Test.Sdk"/>
+        <PackageReference Include="MSTest.TestAdapter"/>
+        <PackageReference Include="MSTest.TestFramework"/>
+    </ItemGroup>
+</Project>

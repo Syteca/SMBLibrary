@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFrameworks>net20;net40;netcoreapp3.1</TargetFrameworks>
+    <TargetFrameworks>net48;net8.0-windows</TargetFrameworks>
     <Copyright>Copyright © Tal Aloni 2014-2025</Copyright>
     <AssemblyName>SMBServer</AssemblyName>
     <Version>1.5.5</Version>

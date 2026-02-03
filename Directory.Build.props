@@ -1,0 +1,6 @@
+<Project>
+    <PropertyGroup>
+        <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+        <LangVersion>12.0</LangVersion>
+    </PropertyGroup>
+</Project>
