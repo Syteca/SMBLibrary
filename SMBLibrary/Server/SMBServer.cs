@@ -5,6 +5,7 @@
  * either version 3 of the License, or (at your option) any later version.
  */
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Sockets;
@@ -110,7 +111,9 @@ namespace SMBLibrary.Server
                 if (connectionInactivityTimeout.HasValue)
                 {
 #if !NET20
+#pragma warning disable S2930
                     m_sendSMBKeepAliveCancellationTokenSource = new CancellationTokenSource();
+#pragma warning restore S2930
 #endif
                     m_sendSMBKeepAliveThread = new Thread(delegate()
                     {
@@ -443,14 +446,20 @@ namespace SMBLibrary.Server
                 Socket clientSocket = state.ClientSocket;
                 try
                 {
-                    byte[] responseBytes = response.GetBytes();
-                    clientSocket.Send(responseBytes);
+                    byte[] buffer = ArrayPool<byte>.Shared.Rent(response.Length);
+                    try
+                    {
+                        int size = response.GetBytes(buffer, 0);
+                        clientSocket.Send(buffer, 0, size, SocketFlags.None);
+                    }
+                    finally
+                    {
+                        ArrayPool<byte>.Shared.Return(buffer);
+                    }
                 }
                 catch (SocketException ex)
                 {
                     state.LogToServer(Severity.Debug, "Failed to send packet. SocketException: {0}", ex.Message);
-                    // Note: m_connectionManager contains SMB1ConnectionState or SMB2ConnectionState instances that were constructed from the initial
-                    // ConnectionState instance given to this method. for this reason, we must use state.ClientEndPoint to find and release the connection.
                     m_connectionManager.ReleaseConnection(state.ClientEndPoint);
                     return;
                 }

@@ -1,10 +1,12 @@
-/* Copyright (C) 2014-2025 Tal Aloni <tal.aloni.il@gmail.com>. All rights reserved.
- * 
+/* Copyright (C) 2014-2024 Tal Aloni <tal.aloni.il@gmail.com>. All rights reserved.
+ * Copyright (C) 2026 Syteca. All rights reserved.
+ *
  * You can redistribute this program and/or modify it under the terms of
  * the GNU Lesser Public License as published by the Free Software Foundation,
  * either version 3 of the License, or (at your option) any later version.
  */
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Net;
@@ -16,6 +18,7 @@ using SMBLibrary.Client.Authentication;
 using SMBLibrary.NetBios;
 using SMBLibrary.Services;
 using SMBLibrary.SMB1;
+using SMBLibrary.Utilities.ByteUtils;
 using Utilities;
 
 namespace SMBLibrary.Client
@@ -57,14 +60,11 @@ namespace SMBLibrary.Client
         private byte[] m_serverChallenge;
         private byte[] m_securityBlob;
         private byte[] m_sessionKey;
+        private readonly EventHandler<SocketAsyncEventArgs> m_receiveCallback;
 
-        public SMB1Client() : this(DefaultResponseTimeoutInMilliseconds)
+        public SMB1Client()
         {
-        }
-
-        public SMB1Client(int responseTimeoutInMilliseconds)
-        {
-            m_responseTimeoutInMilliseconds = responseTimeoutInMilliseconds;
+            m_receiveCallback = OnClientSocketReceive;
         }
 
         public bool Connect(string serverName, SMBTransportType transport)
@@ -85,16 +85,22 @@ namespace SMBLibrary.Client
 
         public bool Connect(IPAddress serverAddress, SMBTransportType transport, bool forceExtendedSecurity)
         {
-            int port = (transport == SMBTransportType.DirectTCPTransport ? DirectTCPPort : NetBiosOverTCPPort);
-            return Connect(serverAddress, transport, port, forceExtendedSecurity);
+            return Connect(serverAddress, transport, forceExtendedSecurity, DefaultResponseTimeoutInMilliseconds);
         }
 
-        protected internal bool Connect(IPAddress serverAddress, SMBTransportType transport, int port, bool forceExtendedSecurity)
+        public bool Connect(IPAddress serverAddress, SMBTransportType transport, bool forceExtendedSecurity, int responseTimeoutInMilliseconds)
+        {
+            int port = (transport == SMBTransportType.DirectTCPTransport ? DirectTCPPort : NetBiosOverTCPPort);
+            return Connect(serverAddress, transport, port, forceExtendedSecurity, responseTimeoutInMilliseconds);
+        }
+
+        protected internal bool Connect(IPAddress serverAddress, SMBTransportType transport, int port, bool forceExtendedSecurity, int responseTimeoutInMilliseconds)
         {
             m_transport = transport;
             if (!m_isConnected)
             {
                 m_forceExtendedSecurity = forceExtendedSecurity;
+                m_responseTimeoutInMilliseconds = responseTimeoutInMilliseconds;
                 if (!ConnectSocket(serverAddress, port))
                 {
                     return false;
@@ -116,7 +122,8 @@ namespace SMBLibrary.Client
                             return false;
                         }
 
-                        string serverName = GetNetBiosServerName(serverAddress);
+                        NameServiceClient nameServiceClient = new NameServiceClient(serverAddress);
+                        string serverName = nameServiceClient.GetServerName();
                         if (serverName == null)
                         {
                             return false;
@@ -146,12 +153,6 @@ namespace SMBLibrary.Client
             return m_isConnected;
         }
 
-        protected virtual string GetNetBiosServerName(IPAddress serverAddress)
-        {
-            NameServiceClient nameServiceClient = new NameServiceClient(serverAddress);
-            return nameServiceClient.GetServerName();
-        }
-
         private bool ConnectSocket(IPAddress serverAddress, int port)
         {
             m_clientSocket = new Socket(serverAddress.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
@@ -165,9 +166,11 @@ namespace SMBLibrary.Client
                 return false;
             }
 
-            m_connectionState = new ConnectionState(m_clientSocket);
-            NBTConnectionReceiveBuffer buffer = m_connectionState.ReceiveBuffer;
-            m_clientSocket.BeginReceive(buffer.Buffer, buffer.WriteOffset, buffer.AvailableLength, SocketFlags.None, new AsyncCallback(OnClientSocketReceive), m_connectionState);
+            m_connectionState = new ConnectionState(m_receiveCallback);
+            if (!m_clientSocket.ReceiveAsync(m_connectionState.Args))
+            {
+                this.m_receiveCallback(this, m_connectionState.Args);
+            }
             return true;
         }
 
@@ -271,8 +274,8 @@ namespace SMBLibrary.Client
                 request.AccountName = userName;
                 request.PrimaryDomain = domainName;
                 byte[] clientChallenge = new byte[8];
-                new Random().NextBytes(clientChallenge);
-                byte[] proofStr = null;
+                using var rng = RandomNumberGenerator.Create();
+                rng.GetBytes(clientChallenge);
                 if (authenticationMethod == AuthenticationMethod.NTLMv1)
                 {
                     request.OEMPassword = NTLMCryptography.ComputeLMv1Response(m_serverChallenge, password);
@@ -290,9 +293,9 @@ namespace SMBLibrary.Client
                     // https://msdn.microsoft.com/en-us/library/cc236700.aspx
                     request.OEMPassword = NTLMCryptography.ComputeLMv2Response(m_serverChallenge, clientChallenge, password, userName, domainName);
                     NTLMv2ClientChallenge clientChallengeStructure = new NTLMv2ClientChallenge(DateTime.UtcNow, clientChallenge, AVPairUtils.GetAVPairSequence(domainName, Environment.MachineName));
-                    byte[] clientChallengeStructurePadded = clientChallengeStructure.GetBytesPadded();
-                    proofStr = NTLMCryptography.ComputeNTLMv2Proof(m_serverChallenge, clientChallengeStructurePadded, password, userName, domainName);
-                    request.UnicodePassword = ByteUtils.Concatenate(proofStr, clientChallengeStructurePadded);
+                    byte[] temp = clientChallengeStructure.GetBytesPadded();
+                    byte[] proofStr = NTLMCryptography.ComputeNTLMv2Proof(m_serverChallenge, temp, password, userName, domainName);
+                    request.UnicodePassword = ByteUtils.Concatenate(proofStr, temp);
                 }
 
                 TrySendMessage(request);
@@ -304,9 +307,6 @@ namespace SMBLibrary.Client
                     if (m_isLoggedIn)
                     {
                         m_userID = reply.Header.UID;
-                        m_sessionKey = (authenticationMethod == AuthenticationMethod.NTLMv1) ?
-                            new MD4().GetByteHashFromBytes(NTLMCryptography.NTOWFv1(password)) :
-                            new HMACMD5(NTLMCryptography.NTOWFv2(password, userName, domainName)).ComputeHash(proofStr);
                     }
                     return reply.Header.Status;
                 }
@@ -327,7 +327,7 @@ namespace SMBLibrary.Client
                 request.Capabilities = clientCapabilities;
                 request.SecurityBlob = negotiateMessage;
                 TrySendMessage(request);
-                
+
                 SMB1Message reply = WaitForMessage(CommandName.SMB_COM_SESSION_SETUP_ANDX);
                 while (reply != null && reply.Header.Status == NTStatus.STATUS_MORE_PROCESSING_REQUIRED && reply.Commands[0] is SessionSetupAndXResponseExtended)
                 {
@@ -337,7 +337,7 @@ namespace SMBLibrary.Client
                     {
                         return NTStatus.SEC_E_INVALID_TOKEN;
                     }
-                    
+
                     m_userID = reply.Header.UID;
                     request = new SessionSetupAndXRequestExtended();
                     request.MaxBufferSize = ClientMaxBufferSize;
@@ -349,11 +349,7 @@ namespace SMBLibrary.Client
                     reply = WaitForMessage(CommandName.SMB_COM_SESSION_SETUP_ANDX);
                 }
 
-                if (reply != null && reply.Commands[0] is ErrorResponse)
-                {
-                    return reply.Header.Status;
-                }
-                else if (reply != null && reply.Commands[0] is SessionSetupAndXResponseExtended)
+                if (reply != null && reply.Commands[0] is SessionSetupAndXResponseExtended)
                 {
                     m_isLoggedIn = (reply.Header.Status == NTStatus.STATUS_SUCCESS);
                     if (m_isLoggedIn)
@@ -439,54 +435,21 @@ namespace SMBLibrary.Client
             return null;
         }
 
-        public NTStatus Echo()
+        private void OnClientSocketReceive(object sender, SocketAsyncEventArgs e)
         {
-            EchoRequest request = new EchoRequest();
-            request.EchoCount = 1;
-            TrySendMessage(request);
-            SMB1Message reply = WaitForMessage(CommandName.SMB_COM_ECHO);
-            if (reply != null)
-            {
-                return reply.Header.Status;
-            }
-            else
-            {
-                return NTStatus.STATUS_INVALID_SMB;
-            }
-        }
-
-        private void OnClientSocketReceive(IAsyncResult ar)
-        {
-            ConnectionState state = (ConnectionState)ar.AsyncState;
-            Socket clientSocket = state.ClientSocket;
+            ConnectionState state = (ConnectionState)e.UserToken;
 
             lock (state.ReceiveBuffer)
             {
-                int numberOfBytesReceived = 0;
-                try
-                {
-                    numberOfBytesReceived = clientSocket.EndReceive(ar);
-                }
-                catch (ArgumentException) // The IAsyncResult object was not returned from the corresponding synchronous method on this class.
+                if (e.SocketError != SocketError.Success)
                 {
                     m_isConnected = false;
+                    Log($"[ReceiveCallback] SocketError: {e.SocketError}");
                     state.ReceiveBuffer.Dispose();
                     return;
                 }
-                catch (ObjectDisposedException)
-                {
-                    m_isConnected = false;
-                    Log("[ReceiveCallback] EndReceive ObjectDisposedException");
-                    state.ReceiveBuffer.Dispose();
-                    return;
-                }
-                catch (SocketException ex)
-                {
-                    m_isConnected = false;
-                    Log("[ReceiveCallback] EndReceive SocketException: " + ex.Message);
-                    state.ReceiveBuffer.Dispose();
-                    return;
-                }
+
+                int numberOfBytesReceived = e.BytesTransferred;
 
                 if (numberOfBytesReceived == 0)
                 {
@@ -499,11 +462,16 @@ namespace SMBLibrary.Client
                     buffer.SetNumberOfBytesReceived(numberOfBytesReceived);
                     ProcessConnectionBuffer(state);
 
-                    if (clientSocket.Connected)
+                    if (m_clientSocket.Connected)
                     {
                         try
                         {
-                            clientSocket.BeginReceive(buffer.Buffer, buffer.WriteOffset, buffer.AvailableLength, SocketFlags.None, new AsyncCallback(OnClientSocketReceive), state);
+                            state.Args.SetBuffer(buffer.Buffer, buffer.WriteOffset, buffer.AvailableLength);
+
+                            if (!m_clientSocket.ReceiveAsync(m_connectionState.Args))
+                            {
+                                this.m_receiveCallback(this, m_connectionState.Args);
+                            }
                         }
                         catch (ObjectDisposedException)
                         {
@@ -535,7 +503,7 @@ namespace SMBLibrary.Client
                 catch (Exception)
                 {
                     Log("[ProcessConnectionBuffer] Invalid packet");
-                    state.ClientSocket.Close();
+                    m_clientSocket.Close();
                     state.ReceiveBuffer.Dispose();
                     break;
                 }
@@ -559,7 +527,7 @@ namespace SMBLibrary.Client
                 catch (Exception ex)
                 {
                     Log("Invalid SMB1 message: " + ex.Message);
-                    state.ClientSocket.Close();
+                    m_clientSocket.Close();
                     state.ReceiveBuffer.Dispose();
                     m_isConnected = false;
                     return;
@@ -590,7 +558,7 @@ namespace SMBLibrary.Client
             else
             {
                 Log("Inappropriate NetBIOS session packet");
-                state.ClientSocket.Close();
+                m_clientSocket.Close();
                 state.ReceiveBuffer.Dispose();
             }
         }
@@ -751,6 +719,19 @@ namespace SMBLibrary.Client
             }
         }
 
+        public NTStatus Echo()
+        {
+            var request = new EchoRequest();
+            TrySendMessage(request);
+            var response = WaitForMessage(CommandName.SMB_COM_ECHO);
+            if (response != null)
+            {
+                return response.Header.Status;
+            }
+
+            return NTStatus.STATUS_INVALID_SMB;
+        }
+
         private void TrySendMessage(Socket socket, SMB1Message message)
         {
             SessionMessagePacket packet = new SessionMessagePacket();
@@ -762,8 +743,16 @@ namespace SMBLibrary.Client
         {
             try
             {
-                byte[] packetBytes = packet.GetBytes();
-                socket.Send(packetBytes);
+                byte[] buffer = ArrayPool<byte>.Shared.Rent(packet.Length);
+                try
+                {
+                    int size = packet.GetBytes(buffer, 0);
+                    socket.Send(buffer, 0, size, SocketFlags.None);
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(buffer);
+                }
             }
             catch (SocketException)
             {

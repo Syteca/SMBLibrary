@@ -390,7 +390,8 @@ namespace SMBLibrary.Authentication.NTLM
         private static byte[] GenerateServerChallenge()
         {
             byte[] serverChallenge = new byte[8];
-            new Random().NextBytes(serverChallenge);
+            using var rng = RandomNumberGenerator.Create();
+            rng.GetBytes(serverChallenge);
             return serverChallenge;
         }
     }

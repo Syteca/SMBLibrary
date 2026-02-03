@@ -39,19 +39,17 @@ namespace SMBLibrary.NetBios
             Trailer = ByteReader.ReadBytes(buffer, offset + 4, TrailerLength);
         }
 
-        public virtual byte[] GetBytes()
+        public virtual int GetBytes(byte[] buffer, int offset)
         {
             TrailerLength = this.Trailer.Length;
-
             byte flags = Convert.ToByte(TrailerLength >> 16);
 
-            byte[] buffer = new byte[HeaderLength + Trailer.Length];
-            ByteWriter.WriteByte(buffer, 0, (byte)Type);
-            ByteWriter.WriteByte(buffer, 1, flags);
-            BigEndianWriter.WriteUInt16(buffer, 2, (ushort)(TrailerLength & 0xFFFF));
-            ByteWriter.WriteBytes(buffer, 4, Trailer);
+            ByteWriter.WriteByte(buffer, offset, (byte)Type);
+            ByteWriter.WriteByte(buffer, offset + 1, flags);
+            BigEndianWriter.WriteUInt16(buffer, offset + 2, (ushort)(TrailerLength & 0xFFFF));
+            ByteWriter.WriteBytes(buffer, offset + 4, Trailer);
 
-            return buffer;
+            return HeaderLength + Trailer.Length;
         }
 
         public virtual int Length

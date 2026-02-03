@@ -1,9 +1,9 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
-  <PropertyGroup>
-    <TargetFrameworks>net20;net40;netstandard2.0</TargetFrameworks>
-    <AssemblyName>SMBLibrary.Win32</AssemblyName>
-    <Version>1.5.5</Version>
+  <PropertyGroup>      
+      <TargetFrameworks>net48;net8.0</TargetFrameworks>
+      <AssemblyName>SMBLibrary.Win32</AssemblyName>
+    <Version>1.5.4</Version>
     <NoWarn>1573;1591</NoWarn>
     <RootNamespace>SMBLibrary.Win32</RootNamespace>
     <Authors>Tal Aloni</Authors>
@@ -13,14 +13,12 @@
     <PackageProjectUrl>https://github.com/TalAloni/SMBLibrary</PackageProjectUrl>
     <RepositoryUrl>https://github.com/TalAloni/SMBLibrary</RepositoryUrl>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
+      <NoWarn>$(NoWarn);S2933;IDISP006;S927;S1117;S3925;CA1825;IDISP025;S1854;S2259;S1186;SYSLIB0021;S3247;S1481</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\SMBLibrary.Utilities\SMBLibrary.Utilities.csproj" />
     <ProjectReference Include="..\SMBLibrary\SMBLibrary.csproj" />
-  </ItemGroup>
-  
-  <ItemGroup Condition="'$(Configuration)' != 'Release'">
-    <ProjectReference Include="..\Utilities\Utilities.csproj" />
   </ItemGroup>
 
 </Project>

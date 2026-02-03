@@ -43,7 +43,9 @@ namespace SMBLibrary.Client
 
         private NodeStatusResponse SendNodeStatusRequest(NodeStatusRequest request)
         {
+#pragma warning disable S2930
             UdpClient client = new UdpClient();
+#pragma warning restore S2930
             IPEndPoint serverEndPoint = new IPEndPoint(m_serverAddress, NetBiosNameServicePort);
             client.Connect(serverEndPoint);
 

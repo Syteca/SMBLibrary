@@ -1,211 +1,708 @@
 /* Copyright (C) 2017-2025 Tal Aloni <tal.aloni.il@gmail.com>. All rights reserved.
- * 
+ * Copyright (C) 2026 Syteca. All rights reserved.
+ *
  * You can redistribute this program and/or modify it under the terms of
  * the GNU Lesser Public License as published by the Free Software Foundation,
  * either version 3 of the License, or (at your option) any later version.
  */
+
+#nullable enable
 using System;
+using System.Buffers;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading;
+using System.IO.Pipelines;
+using System.Collections.Concurrent;
+using System.Threading.Tasks;
 using SMBLibrary.Client.Authentication;
 using SMBLibrary.NetBios;
 using SMBLibrary.SMB2;
-using Utilities;
+using SMBLibrary.Utilities.ByteUtils;
+using SMBLibrary.Utilities.Threading;
 
 namespace SMBLibrary.Client
 {
-    public class SMB2Client : ISMBClient
+    public class SMB2Client : ISMBClientAsync
     {
+        /// <summary>
+        /// Connection state machine for clear lifecycle management
+        /// </summary>
+        private enum ConnectionState
+        {
+            Disconnected,
+            Connecting,
+            Connected,
+            LoggedIn,
+            Disconnecting,
+            Disposed
+        }
+
+        /// <summary>
+        /// Dedicated credit management with thread-safe operations
+        /// </summary>
+        private sealed class CreditManager
+        {
+            private readonly object _lock = new();
+            private ushort _available = 1;
+            private const ushort DesiredCredits = 16;
+
+            public bool TryConsume(ushort credits, out ushort grant)
+            {
+                lock (_lock)
+                {
+                    if (_available < credits)
+                    {
+                        grant = 0;
+                        return false;
+                    }
+                    _available -= credits;
+                    grant = _available < DesiredCredits ? (ushort)(DesiredCredits - _available) : (ushort)0;
+                    return true;
+                }
+            }
+
+            public void Return(ushort credits)
+            {
+                lock (_lock)
+                {
+                    _available += credits;
+                }
+            }
+
+            public void Reset()
+            {
+                lock (_lock)
+                {
+                    _available = 1;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Optional logging callback for production diagnostics.
+        /// Set this to receive warnings about task timeouts, socket errors, etc.
+        /// Example: SMB2Client.DiagnosticLogger = msg => _logger.LogWarning(msg);
+        /// </summary>
+        public static Action<string>? DiagnosticLogger { get; set; }
+
+        /// <summary>
+        /// Simplified pipeline-based socket wrapper that manages packet processing
+        /// </summary>
+        private sealed class PipelinedSocket : IDisposable
+        {
+            private readonly Socket _socket;
+            private readonly NetworkStream _stream;
+            private readonly CancellationTokenSource _cts;
+            private readonly Pipe _pipe;
+            private readonly Task _processingTask;
+            private readonly Action<SessionPacket> _onPacket;
+            private readonly Func<Exception, Task> _onError;
+
+            public PipelinedSocket(Socket socket, Action<SessionPacket> onPacket, Func<Exception, Task> onError)
+            {
+                _onPacket = onPacket;
+                _onError = onError;
+                _socket = socket;
+
+                // NetworkStream owns the socket - simplifies lifetime management
+                _stream = new NetworkStream(socket, ownsSocket: true);
+                _cts = new CancellationTokenSource();
+                _pipe = new Pipe();
+
+                // Single unified processing loop - use current TaskScheduler
+                _processingTask = Task.Factory.StartNew(
+                    () => ProcessPacketsAsync(_cts.Token),
+                    _cts.Token,
+                    TaskCreationOptions.None,
+                    TaskScheduler.Current
+                ).Unwrap();
+            }
+
+            public void Dispose()
+            {
+                _cts.Cancel();
+
+                // Forcefully abort all pending socket I/O before disposing stream
+                // Shutdown terminates pending IOCP operations (BeginReceive, etc.)
+                try
+                {
+                    _socket.Shutdown(SocketShutdown.Both);
+                    _socket.Close(0);
+                }
+                catch
+                {
+                    // Socket might not be connected
+                }
+
+                _stream.Dispose();
+                _pipe.Writer.Complete();
+                _pipe.Reader.Complete();
+                _cts.Dispose();
+
+                // Don't wait for _processingTask - it will exit immediately on its own
+                // after stream disposal. Waiting can cause blocking and potential deadlocks
+                // in high-volume scenarios (16K+ sockets).
+            }
+
+            private async Task ProcessPacketsAsync(CancellationToken cancellationToken)
+            {
+                // Use field pipe instead of creating inline
+                var readTask = ReadFromStreamAsync(_stream, _pipe.Writer, cancellationToken);
+                var parseTask = ParseAndDispatchAsync(_pipe.Reader, cancellationToken);
+
+                try
+                {
+                    await Task.WhenAll(readTask, parseTask);
+                }
+                catch (OperationCanceledException)
+                {
+                    // Expected during cancellation - normal shutdown
+                }
+                catch (Exception ex)
+                {
+                    await _onError(ex);
+                }
+                // Pipeline completion handled in Dispose()
+            }
+
+            private async Task ReadFromStreamAsync(NetworkStream stream, PipeWriter writer, CancellationToken cancellationToken)
+            {
+                byte[] buffer = ArrayPool<byte>.Shared.Rent(4096);
+                try
+                {
+                    while (!cancellationToken.IsCancellationRequested)
+                    {
+                        int bytesRead = await stream.ReadAsync(buffer, 0, 4096, cancellationToken);
+                        if (bytesRead == 0)
+                        {
+                            break;
+                        }
+
+                        // Copy to pipe's buffer immediately - avoids pinning during flush
+                        var memory = writer.GetMemory(bytesRead);
+                        buffer.AsSpan(0, bytesRead).CopyTo(memory.Span);
+                        writer.Advance(bytesRead);
+
+                        await writer.FlushAsync(cancellationToken);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    // Do nothing
+                }
+                catch (Exception ex) when (ex is ObjectDisposedException or SocketException)
+                {
+                    await _onError(ex);
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(buffer);
+                }
+            }
+
+            private async Task ParseAndDispatchAsync(PipeReader reader, CancellationToken cancellationToken)
+            {
+                try
+                {
+                    while (!cancellationToken.IsCancellationRequested)
+                    {
+                        ReadResult result = await reader.ReadAsync(cancellationToken);
+                        ReadOnlySequence<byte> buffer = result.Buffer;
+                        SequencePosition consumed = buffer.Start;
+
+                        while (TryParsePacket(ref buffer, out SessionPacket? packet, out SequencePosition packetEnd))
+                        {
+                            consumed = packetEnd;
+                            if (packet != null)
+                            {
+                                _onPacket(packet);
+                            }
+                            buffer = buffer.Slice(packetEnd);
+                        }
+
+                        reader.AdvanceTo(consumed, buffer.End);
+
+                        if (result.IsCompleted && buffer.Length == 0)
+                        {
+                            break;
+                        }
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    // Expected during cancellation - normal shutdown
+                }
+            }
+
+            private static bool TryParsePacket(ref ReadOnlySequence<byte> buffer, out SessionPacket? packet, out SequencePosition packetEnd)
+            {
+                packet = null;
+                packetEnd = buffer.Start;
+
+                if (buffer.Length < SessionPacket.HeaderLength)
+                {
+                    return false;
+                }
+
+                Span<byte> headerSpan = stackalloc byte[SessionPacket.HeaderLength];
+                buffer.Slice(0, SessionPacket.HeaderLength).CopyTo(headerSpan);
+                int totalPacketLength = SessionPacket.GetSessionPacketLength(headerSpan.ToArray(), 0);
+
+                if (buffer.Length < totalPacketLength)
+                {
+                    return false;
+                }
+
+                try
+                {
+                    // Use stackalloc for small packets, heap allocation for large ones
+                    // This avoids ArrayPool hazard where GetSessionPacket might retain reference
+                    byte[] packetData;
+                    if (totalPacketLength <= 2048)
+                    {
+                        Span<byte> packetSpan = stackalloc byte[totalPacketLength];
+                        buffer.Slice(0, totalPacketLength).CopyTo(packetSpan);
+                        packetData = packetSpan.ToArray();
+                    }
+                    else
+                    {
+                        // Don't pool large packets - SessionPacket might retain reference
+                        packetData = new byte[totalPacketLength];
+                        buffer.Slice(0, totalPacketLength).CopyTo(packetData);
+                    }
+
+                    packet = SessionPacket.GetSessionPacket(packetData, 0);
+                    packetEnd = buffer.GetPosition(totalPacketLength);
+                    return true;
+                }
+                catch (Exception)
+                {
+                    packetEnd = buffer.GetPosition(1);
+                    return false;
+                }
+            }
+        }
+
         public static readonly int NetBiosOverTCPPort = 139;
         public static readonly int DirectTCPPort = 445;
 
         public static readonly uint ClientMaxTransactSize = 1048576;
         public static readonly uint ClientMaxReadSize = 1048576;
         public static readonly uint ClientMaxWriteSize = 1048576;
-        private static readonly ushort DesiredCredits = 16;
         public static readonly int DefaultResponseTimeoutInMilliseconds = 5000;
 
-        private string m_serverName;
+        private string? m_serverName;
         private SMBTransportType m_transport;
-        private bool m_isConnected;
-        private bool m_isLoggedIn;
-        private Socket m_clientSocket;
-        private ConnectionState m_connectionState;
+
+        // Socket ownership: PipelinedSocket's NetworkStream owns socket lifetime (ownsSocket: true)
+        // This reference is kept for WRITING operations only - do NOT dispose directly
+        // Reading/packet processing handled by PipelinedSocket
+        private Socket? m_clientSocket;
+
         private int m_responseTimeoutInMilliseconds;
-        private bool m_enableSMB311Support = false;
 
-        private object m_incomingQueueLock = new object();
-        private List<SMB2Command> m_incomingQueue = new List<SMB2Command>();
-        private EventWaitHandle m_incomingQueueEventHandle = new EventWaitHandle(false, EventResetMode.AutoReset);
+        private TaskCompletionSource<SessionPacket>? m_sessionResponseTcs;
 
-        private SessionPacket m_sessionResponsePacket;
-        private EventWaitHandle m_sessionResponseEventHandle = new EventWaitHandle(false, EventResetMode.AutoReset);
+        // Unified state management
+        private ConnectionState _state = ConnectionState.Disconnected;
+        private readonly SemaphoreSlim _stateLock = new(1, 1);
+        private volatile Task? _pendingCleanup;
 
-        private uint m_messageID = 0;
+        private uint m_messageID;
         private SMB2Dialect m_dialect;
         private bool m_signingRequired;
-        private byte[] m_signingKey;
+        private byte[]? m_signingKey;
         private bool m_encryptSessionData;
-        private byte[] m_encryptionKey;
-        private byte[] m_decryptionKey;
+        private byte[]? m_encryptionKey;
+        private byte[]? m_decryptionKey;
         private uint m_maxTransactSize;
         private uint m_maxReadSize;
         private uint m_maxWriteSize;
         private ulong m_sessionID;
-        private byte[] m_securityBlob;
-        private byte[] m_sessionKey;
-        private byte[] m_preauthIntegrityHashValue; // SMB 3.1.1
-        private ushort m_availableCredits = 1;
-        private bool m_connectionSupportsMultiCredit = false;
+        private byte[]? m_securityBlob;
+        private byte[]? m_sessionKey;
+        private byte[]? m_preauthIntegrityHashValue;
 
-        public SMB2Client() : this(DefaultResponseTimeoutInMilliseconds)
+        // Credit management
+        private readonly CreditManager _credits = new();
+
+        private PipelinedSocket? _pipeline;
+        private readonly ConcurrentDictionary<ulong, TaskCompletionSource<SMB2Command>> m_pendingCommands = new();
+
+        public override string ToString()
         {
+            return $"SMB2Client[State={_state}]";
         }
 
-        public SMB2Client(int responseTimeoutInMilliseconds) : this(responseTimeoutInMilliseconds, false)
+        public async ValueTask DisposeAsync()
         {
+            await CleanupAsync(true);
+            _stateLock.Dispose();
         }
 
-        public SMB2Client(bool enableSMB311Support) : this(DefaultResponseTimeoutInMilliseconds, enableSMB311Support)
+        // Finalizer removed - NetworkStream's finalizer handles socket cleanup
+        // Accessing managed Socket from finalizer can cause deadlocks
+
+        /// <summary>
+        /// Unified cleanup method for both Dispose and Disconnect
+        /// </summary>
+        private async Task CleanupAsync(bool disposing)
         {
+            PipelinedSocket? pipelineToDispose;
+
+            await _stateLock.WaitAsync();
+            try
+            {
+                if (_state == ConnectionState.Disposed) return;
+
+                _state = disposing ? ConnectionState.Disposed : ConnectionState.Disconnecting;
+
+                // Cancel all pending commands
+                foreach (var kvp in m_pendingCommands)
+                {
+                    kvp.Value.TrySetCanceled();
+                }
+                m_pendingCommands.Clear();
+
+                // Capture resources atomically
+                pipelineToDispose = _pipeline;
+#pragma warning disable IDISP003
+                _pipeline = null;
+                m_clientSocket = null;
+#pragma warning restore IDISP003
+
+                // Reset state
+                m_messageID = 0;
+                m_sessionID = 0;
+                _credits.Reset();
+
+                if (!disposing)
+                {
+                    _state = ConnectionState.Disconnected;
+                }
+            }
+            finally
+            {
+                _stateLock.Release();
+            }
+
+            pipelineToDispose?.Dispose();
+            _pendingCleanup = null;  // Clear after completion
         }
 
-        public SMB2Client(int responseTimeoutInMilliseconds, bool enableSMB311Support)
+        private async Task EnsureCleanupCompleteAsync()
         {
-            m_responseTimeoutInMilliseconds = responseTimeoutInMilliseconds;
-            m_enableSMB311Support = enableSMB311Support;
+            var cleanup = _pendingCleanup;
+            if (cleanup != null && !cleanup.IsCompleted)
+            {
+                await cleanup;
+            }
+        }
+
+        /// <summary>
+        /// Callback for socket errors from PipelinedSocket
+        /// </summary>
+        private async Task OnSocketError(Exception ex)
+        {
+            DiagnosticLogger?.Invoke($"Socket error: {ex.Message}");
+
+            bool shouldCleanup = false;
+            await _stateLock.WaitAsync();
+            try
+            {
+                if (_state >= ConnectionState.Connected && _state < ConnectionState.Disconnecting)
+                {
+                    _state = ConnectionState.Disconnecting;
+                    shouldCleanup = true;
+                }
+            }
+            finally
+            {
+                _stateLock.Release();
+            }
+
+            if (shouldCleanup)
+            {
+                try
+                {
+                    await CleanupAsync(false);
+                }
+                catch (Exception cleanupEx)
+                {
+                    DiagnosticLogger?.Invoke($"Error cleanup failed: {cleanupEx.Message}");
+                }
+            }
         }
 
         /// <param name="serverName">
         /// When a Windows Server host is using Failover Cluster and Cluster Shared Volumes, each of those CSV file shares is associated
         /// with a specific host name associated with the cluster and is not accessible using the node IP address or node host name.
         /// </param>
-        public bool Connect(string serverName, SMBTransportType transport)
+        public Task<ConnectResult> ConnectAsync(string serverName, SMBTransportType transport)
+        {
+            return ConnectAsync(serverName, transport, DefaultResponseTimeoutInMilliseconds);
+        }
+
+        public Task<ConnectResult> ConnectAsync(string serverName, SMBTransportType transport, int responseTimeoutInMilliseconds)
         {
             m_serverName = serverName;
             IPAddress[] hostAddresses = Dns.GetHostAddresses(serverName);
             if (hostAddresses.Length == 0)
             {
-                throw new Exception(String.Format("Cannot resolve host name {0} to an IP address", serverName));
+                return Task.FromResult(new ConnectResult() { ConnectStatus = ConnectStatus.UnableToResolve });
             }
             IPAddress serverAddress = IPAddressHelper.SelectAddressPreferIPv4(hostAddresses);
-            return Connect(serverAddress, transport);
+            return ConnectAsync(serverAddress, transport, responseTimeoutInMilliseconds);
         }
 
-        public bool Connect(IPAddress serverAddress, SMBTransportType transport)
+        public Task<ConnectResult> ConnectAsync(IPAddress serverAddress, SMBTransportType transport)
+        {
+            return ConnectAsync(serverAddress, transport, DefaultResponseTimeoutInMilliseconds);
+        }
+
+        public Task<ConnectResult> ConnectAsync(IPAddress serverAddress, SMBTransportType transport, int responseTimeoutInMilliseconds)
         {
             int port = (transport == SMBTransportType.DirectTCPTransport ? DirectTCPPort : NetBiosOverTCPPort);
-            return Connect(serverAddress, transport, port);
+            return ConnectAsync(serverAddress, transport, port, responseTimeoutInMilliseconds);
         }
 
-        protected internal bool Connect(IPAddress serverAddress, SMBTransportType transport, int port)
+        protected internal async Task<ConnectResult> ConnectAsync(IPAddress serverAddress, SMBTransportType transport, int port, int responseTimeoutInMilliseconds)
         {
+            await EnsureCleanupCompleteAsync();  // Wait for any pending cleanup
+
             if (m_serverName == null)
             {
                 m_serverName = serverAddress.ToString();
             }
 
             m_transport = transport;
-            if (!m_isConnected)
+
+            // Check if already connected using state
+            await _stateLock.WaitAsync();
+            var currentState = _state;
+            _stateLock.Release();
+
+            if (currentState >= ConnectionState.Connected && currentState < ConnectionState.Disposed)
             {
-                if (!ConnectSocket(serverAddress, port))
+                return new ConnectResult() { ConnectStatus = ConnectStatus.Success };
+            }
+
+            m_responseTimeoutInMilliseconds = responseTimeoutInMilliseconds;
+            var connectResult = await ConnectSocketAsync(serverAddress, port);
+            if (connectResult.ConnectStatus != ConnectStatus.Success)
+            {
+                return connectResult;
+            }
+
+            if (transport == SMBTransportType.NetBiosOverTCP)
+            {
+                if (m_clientSocket == null)
                 {
-                    return false;
+                    await CleanupAsync(false);
+                    return new ConnectResult() { ConnectStatus = ConnectStatus.ConnectFailed };
                 }
 
-                if (transport == SMBTransportType.NetBiosOverTCP)
-                {
-                    SessionRequestPacket sessionRequest = new SessionRequestPacket();
-                    sessionRequest.CalledName = NetBiosUtils.GetMSNetBiosName("*SMBSERVER", NetBiosSuffix.FileServerService);
-                    sessionRequest.CallingName = NetBiosUtils.GetMSNetBiosName(Environment.MachineName, NetBiosSuffix.WorkstationService);
-                    TrySendPacket(m_clientSocket, sessionRequest);
+                SessionRequestPacket sessionRequest = new SessionRequestPacket();
+                sessionRequest.CalledName = NetBiosUtils.GetMSNetBiosName("*SMBSERVER", NetBiosSuffix.FileServerService);
+                sessionRequest.CallingName = NetBiosUtils.GetMSNetBiosName(Environment.MachineName, NetBiosSuffix.WorkstationService);
+                await TrySendPacketAsync(m_clientSocket, sessionRequest);
 
-                    SessionPacket sessionResponsePacket = WaitForSessionResponsePacket();
+                SessionPacket? sessionResponsePacket = await WaitForSessionResponsePacketAsync();
+                if (!(sessionResponsePacket is PositiveSessionResponsePacket))
+                {
+                    // Dispose entire pipeline - socket is owned by NetworkStream
+                    await CleanupAsync(false);
+                    connectResult = await ConnectSocketAsync(serverAddress, port);
+                    if (connectResult.ConnectStatus != ConnectStatus.Success)
+                    {
+                        return connectResult;
+                    }
+
+                    if (m_clientSocket == null)
+                    {
+                        await CleanupAsync(false);
+                        return new ConnectResult() { ConnectStatus = ConnectStatus.ConnectFailed };
+                    }
+
+                    NameServiceClient nameServiceClient = new NameServiceClient(serverAddress);
+                    string serverName = nameServiceClient.GetServerName();
+                    if (serverName == null)
+                    {
+                        await CleanupAsync(false);
+                        return new ConnectResult() { ConnectStatus = ConnectStatus.UnableToGetServerName };
+                    }
+
+                    sessionRequest.CalledName = serverName;
+                    await TrySendPacketAsync(m_clientSocket, sessionRequest);
+
+                    sessionResponsePacket = await WaitForSessionResponsePacketAsync();
                     if (!(sessionResponsePacket is PositiveSessionResponsePacket))
                     {
-                        m_clientSocket.Disconnect(false);
-                        if (!ConnectSocket(serverAddress, port))
-                        {
-                            return false;
-                        }
-
-                        string serverName = GetNetBiosServerName(serverAddress);
-                        if (serverName == null)
-                        {
-                            return false;
-                        }
-
-                        sessionRequest.CalledName = serverName;
-                        TrySendPacket(m_clientSocket, sessionRequest);
-
-                        sessionResponsePacket = WaitForSessionResponsePacket();
-                        if (!(sessionResponsePacket is PositiveSessionResponsePacket))
-                        {
-                            return false;
-                        }
+                        await CleanupAsync(false);
+                        return new ConnectResult() { ConnectStatus = ConnectStatus.NoPositiveSessionResponse };
                     }
                 }
-
-                bool supportsDialect = NegotiateDialect();
-                if (!supportsDialect)
-                {
-                    m_clientSocket.Close();
-                }
-                else
-                {
-                    m_isConnected = true;
-                }
             }
-            return m_isConnected;
+
+            bool supportsDialect = await NegotiateDialectAsync();
+            if (!supportsDialect)
+            {
+                // Negotiation failed - use CleanupAsync for consistent cleanup
+                await CleanupAsync(false);
+                return new ConnectResult(){ConnectStatus = ConnectStatus.NegotiateFailed };
+            }
+
+            await _stateLock.WaitAsync();
+            _state = ConnectionState.Connected;
+            _stateLock.Release();
+
+            return new ConnectResult(){ConnectStatus = ConnectStatus.Success};
         }
 
-        protected virtual string GetNetBiosServerName(IPAddress serverAddress)
+        private async Task<ConnectResult> ConnectSocketAsync(IPAddress serverAddress, int port)
         {
-            NameServiceClient nameServiceClient = new NameServiceClient(serverAddress);
-            return nameServiceClient.GetServerName();
-        }
-
-        private bool ConnectSocket(IPAddress serverAddress, int port)
-        {
-            m_clientSocket = new Socket(serverAddress.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+            // Phase 1: Create and connect new socket (no lock needed)
+            var newSocket = new Socket(serverAddress.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
 
             try
             {
-                m_clientSocket.Connect(serverAddress, port);
+                var connectTask = newSocket.ConnectAsync(serverAddress, port);
+                var timeoutTask = Task.Delay(m_responseTimeoutInMilliseconds);
+                var completedTask = await Task.WhenAny(connectTask, timeoutTask);
+
+                if (completedTask == timeoutTask)
+                {
+                    // Connection timed out - forcefully abort IOCP operation
+                    try
+                    {
+                        newSocket.Shutdown(SocketShutdown.Both);
+                        newSocket.Close(0);
+                    }
+                    catch
+                    {
+                        // Socket might not be connected
+                    }
+                    newSocket.Dispose();
+                    await _stateLock.WaitAsync();
+                    try
+                    {
+                        _state = ConnectionState.Disconnected;
+                    }
+                    finally
+                    {
+                        _stateLock.Release();
+                    }
+                    return new ConnectResult { ConnectStatus = ConnectStatus.ConnectFailed };
+                }
+
+                await connectTask;
             }
             catch (SocketException)
             {
-                return false;
-            }
-
-            m_connectionState = new ConnectionState(m_clientSocket);
-            NBTConnectionReceiveBuffer buffer = m_connectionState.ReceiveBuffer;
-            m_clientSocket.BeginReceive(buffer.Buffer, buffer.WriteOffset, buffer.AvailableLength, SocketFlags.None, new AsyncCallback(OnClientSocketReceive), m_connectionState);
-            return true;
-        }
-
-        public void Disconnect()
-        {
-            if (m_isConnected)
-            {
-                lock (m_connectionState.ReceiveBuffer)
+                try
                 {
-                    m_clientSocket.Disconnect(false);
-                    m_clientSocket.Close();
-                    m_connectionState.ReceiveBuffer.Dispose();
+                    newSocket.Shutdown(SocketShutdown.Both);
+                    newSocket.Close(0);
                 }
-                m_isConnected = false;
-                m_messageID = 0;
-                m_sessionID = 0;
-                m_availableCredits = 1;
-                m_connectionSupportsMultiCredit = false;
+                catch
+                {
+                    // Socket might not be connected
+                }
+                newSocket.Dispose();
+                await _stateLock.WaitAsync();
+                try
+                {
+                    _state = ConnectionState.Disconnected;
+                }
+                finally
+                {
+                    _stateLock.Release();
+                }
+                return new ConnectResult { ConnectStatus = ConnectStatus.ConnectFailed };
             }
+
+            // Phase 2: Create pipeline wrapper
+            PipelinedSocket newPipeline;
+            try
+            {
+                newPipeline = new PipelinedSocket(newSocket, DispatchParsedPacket, OnSocketError);
+            }
+            catch (Exception)
+            {
+                try
+                {
+                    newSocket.Shutdown(SocketShutdown.Both);
+                    newSocket.Close(0);
+                }
+                catch
+                {
+                    // Socket might not be connected
+                }
+                newSocket.Dispose();
+                await _stateLock.WaitAsync();
+                try
+                {
+                    _state = ConnectionState.Disconnected;
+                }
+                finally
+                {
+                    _stateLock.Release();
+                }
+                throw;
+            }
+
+            // Phase 3: Atomic swap under lock
+            await SwapConnectionAsync(newSocket, newPipeline);
+
+            return new ConnectResult { ConnectStatus = ConnectStatus.Success };
         }
 
-        private bool NegotiateDialect()
+        private async Task SwapConnectionAsync(Socket newSocket, PipelinedSocket newPipeline)
+        {
+            PipelinedSocket? oldPipeline;
+
+            await _stateLock.WaitAsync();
+            try
+            {
+                if (_state == ConnectionState.Disposed)
+                {
+                    // Client is disposing - cleanup new resources and abort
+                    _stateLock.Release();
+                    newPipeline.Dispose();
+                    return;
+                }
+
+                // Capture old resources
+                oldPipeline = _pipeline;
+
+                // Install new resources
+#pragma warning disable IDISP003
+                _pipeline = newPipeline;
+                m_clientSocket = newSocket;
+#pragma warning restore IDISP003
+                _state = ConnectionState.Connecting;
+            }
+            finally
+            {
+                // Only release if not already released in disposal path
+                if (_stateLock.CurrentCount == 0)
+                {
+                    _stateLock.Release();
+                }
+            }
+
+            // Dispose old pipeline synchronously
+            oldPipeline?.Dispose();
+        }
+
+        public async Task DisconnectAsync()
+        {
+            await CleanupAsync(false);
+        }
+
+        private async Task<bool> NegotiateDialectAsync()
         {
             NegotiateRequest request = new NegotiateRequest();
             request.SecurityMode = SecurityMode.SigningEnabled;
@@ -215,16 +712,16 @@ namespace SMBLibrary.Client
             request.Dialects.Add(SMB2Dialect.SMB202);
             request.Dialects.Add(SMB2Dialect.SMB210);
             request.Dialects.Add(SMB2Dialect.SMB300);
+#if SMB302_CLIENT
             request.Dialects.Add(SMB2Dialect.SMB302);
-            if (m_enableSMB311Support)
-            {
-                request.Dialects.Add(SMB2Dialect.SMB311);
-                request.NegotiateContextList = GetNegotiateContextList();
-                m_preauthIntegrityHashValue = new byte[64];
-            }
-
-            TrySendCommand(request);
-            NegotiateResponse response = WaitForCommand(request.MessageID) as NegotiateResponse;
+#endif
+#if SMB311_CLIENT
+            request.Dialects.Add(SMB2Dialect.SMB311);
+            request.NegotiateContextList = GetNegotiateContextList();
+            m_preauthIntegrityHashValue = new byte[64];
+#endif
+            await TrySendCommandAsync(request);
+            NegotiateResponse? response = await WaitForCommandAsync(request.MessageID) as NegotiateResponse;
             if (response != null && response.Header.Status == NTStatus.STATUS_SUCCESS)
             {
                 m_dialect = response.DialectRevision;
@@ -241,21 +738,25 @@ namespace SMBLibrary.Client
             return false;
         }
 
-        public NTStatus Login(string domainName, string userName, string password)
+        public Task<NTStatus> LoginAsync(string domainName, string userName, string password)
         {
-            return Login(domainName, userName, password, AuthenticationMethod.NTLMv2);
+            return LoginAsync(domainName, userName, password, AuthenticationMethod.NTLMv2);
         }
 
-        public NTStatus Login(string domainName, string userName, string password, AuthenticationMethod authenticationMethod)
+        public Task<NTStatus> LoginAsync(string domainName, string userName, string password, AuthenticationMethod authenticationMethod)
         {
             string spn = string.Format("cifs/{0}", m_serverName);
             NTLMAuthenticationClient authenticationClient = new NTLMAuthenticationClient(domainName, userName, password, spn, authenticationMethod);
-            return Login(authenticationClient);
+            return LoginAsync(authenticationClient);
         }
 
-        public NTStatus Login(IAuthenticationClient authenticationClient)
+        public async Task<NTStatus> LoginAsync(IAuthenticationClient authenticationClient)
         {
-            if (!m_isConnected)
+            await _stateLock.WaitAsync();
+            var currentState = _state;
+            _stateLock.Release();
+
+            if (currentState < ConnectionState.Connected)
             {
                 throw new InvalidOperationException("A connection must be successfully established before attempting login");
             }
@@ -269,8 +770,8 @@ namespace SMBLibrary.Client
             SessionSetupRequest request = new SessionSetupRequest();
             request.SecurityMode = SecurityMode.SigningEnabled;
             request.SecurityBuffer = negotiateMessage;
-            TrySendCommand(request);
-            SMB2Command response = WaitForCommand(request.MessageID);
+            await TrySendCommandAsync(request);
+            SMB2Command? response = await WaitForCommandAsync(request.MessageID);
             while (response is SessionSetupResponse sessionSetupResponse && response.Header.Status == NTStatus.STATUS_MORE_PROCESSING_REQUIRED)
             {
                 byte[] authenticateMessage = authenticationClient.InitializeSecurityContext(sessionSetupResponse.SecurityBuffer);
@@ -283,19 +784,19 @@ namespace SMBLibrary.Client
                 request = new SessionSetupRequest();
                 request.SecurityMode = SecurityMode.SigningEnabled;
                 request.SecurityBuffer = authenticateMessage;
-                TrySendCommand(request);
-                response = WaitForCommand(request.MessageID);
+                await TrySendCommandAsync(request);
+                response = await WaitForCommandAsync(request.MessageID);
             }
 
-            if (response is ErrorResponse)
+            if (response is SessionSetupResponse finalSessionSetupResponse)
             {
-                return response.Header.Status;
-            }
-            else if (response is SessionSetupResponse finalSessionSetupResponse)
-            {
-                m_isLoggedIn = (response.Header.Status == NTStatus.STATUS_SUCCESS);
-                if (m_isLoggedIn)
+                bool loginSucceeded = (response.Header.Status == NTStatus.STATUS_SUCCESS);
+                if (loginSucceeded)
                 {
+                    await _stateLock.WaitAsync();
+                    _state = ConnectionState.LoggedIn;
+                    _stateLock.Release();
+
                     m_sessionID = response.Header.SessionID;
                     m_sessionKey = authenticationClient.GetSessionKey();
                     SessionFlags sessionFlags = finalSessionSetupResponse.SessionFlags;
@@ -319,52 +820,64 @@ namespace SMBLibrary.Client
                 }
                 return response.Header.Status;
             }
+            else if (response is ErrorResponse errorResponse)
+            {
+                return errorResponse.Header.Status;
+            }
             else
             {
                 return NTStatus.STATUS_INVALID_SMB;
             }
         }
 
-        public NTStatus Logoff()
+        public async Task<NTStatus> LogoffAsync()
         {
-            if (!m_isConnected)
+            if (_state < ConnectionState.Connected)
             {
                 throw new InvalidOperationException("A login session must be successfully established before attempting logoff");
             }
 
             LogoffRequest request = new LogoffRequest();
-            TrySendCommand(request);
+            await TrySendCommandAsync(request);
 
-            SMB2Command response = WaitForCommand(request.MessageID);
+            SMB2Command? response = await WaitForCommandAsync(request.MessageID);
             if (response != null)
             {
-                m_isLoggedIn = (response.Header.Status != NTStatus.STATUS_SUCCESS);
+                // Transition back to Connected (not LoggedIn) on successful logoff
+                if (response.Header.Status == NTStatus.STATUS_SUCCESS)
+                {
+                    await _stateLock.WaitAsync();
+                    _state = ConnectionState.Connected;
+                    _stateLock.Release();
+                }
                 return response.Header.Status;
             }
             return NTStatus.STATUS_INVALID_SMB;
         }
 
-        public List<string> ListShares(out NTStatus status)
+        public async Task<(NTStatus status, List<string>? shares)> ListSharesAsync()
         {
-            if (!m_isConnected || !m_isLoggedIn)
+            if (_state != ConnectionState.LoggedIn)
             {
                 throw new InvalidOperationException("A login session must be successfully established before retrieving share list");
             }
 
-            ISMBFileStore namedPipeShare = TreeConnect("IPC$", out status);
+            var (status, namedPipeShare) = await TreeConnectAsync("IPC$");
             if (namedPipeShare == null)
             {
-                return null;
+                return (status, null);
             }
 
-            List<string> shares = ServerServiceHelper.ListShares(namedPipeShare, m_serverName, SMBLibrary.Services.ShareType.DiskDrive, out status);
-            namedPipeShare.Disconnect();
-            return shares;
+            var (status2, shares) = await ServerServiceHelper
+                .ListSharesAsync(namedPipeShare, m_serverName, SMBLibrary.Services.ShareType.DiskDrive)
+                ;
+            await namedPipeShare.DisconnectAsync();
+            return (status2, shares);
         }
 
-        public ISMBFileStore TreeConnect(string shareName, out NTStatus status)
+        public async Task<(NTStatus status, ISMBFileStoreAsync? fileStore)> TreeConnectAsync(string shareName)
         {
-            if (!m_isConnected || !m_isLoggedIn)
+            if (_state != ConnectionState.LoggedIn)
             {
                 throw new InvalidOperationException("A login session must be successfully established before connecting to a share");
             }
@@ -372,319 +885,144 @@ namespace SMBLibrary.Client
             string sharePath = String.Format(@"\\{0}\{1}", m_serverName, shareName);
             TreeConnectRequest request = new TreeConnectRequest();
             request.Path = sharePath;
-            TrySendCommand(request);
-            SMB2Command response = WaitForCommand(request.MessageID);
+            await TrySendCommandAsync(request);
+            SMB2Command? response = await WaitForCommandAsync(request.MessageID);
+            NTStatus status;
             if (response != null)
             {
                 status = response.Header.Status;
                 if (response.Header.Status == NTStatus.STATUS_SUCCESS && response is TreeConnectResponse)
                 {
                     bool encryptShareData = (((TreeConnectResponse)response).ShareFlags & ShareFlags.EncryptData) > 0;
-                    return new SMB2FileStore(this, response.Header.TreeID, m_encryptSessionData || encryptShareData);
+                    return (status, new SMB2FileStore(this, response.Header.TreeID, m_encryptSessionData || encryptShareData));
                 }
             }
             else
             {
                 status = NTStatus.STATUS_INVALID_SMB;
             }
-            return null;
+            return (status, null);
         }
 
-        public NTStatus Echo()
+        internal async Task<SMB2Command?> WaitForCommandAsync(ulong messageID)
         {
-            EchoRequest request = new EchoRequest();
-            TrySendCommand(request);
-            SMB2Command response = WaitForCommand(request.MessageID);
-            if (response != null)
+            if (m_pendingCommands.TryGetValue(messageID, out var tcs))
             {
-                return response.Header.Status;
-            }
-            else
-            {
-                return NTStatus.STATUS_INVALID_SMB;
-            }
-        }
-
-        private void OnClientSocketReceive(IAsyncResult ar)
-        {
-            ConnectionState state = (ConnectionState)ar.AsyncState;
-            Socket clientSocket = state.ClientSocket;
-
-            lock (state.ReceiveBuffer)
-            {
-                int numberOfBytesReceived = 0;
                 try
                 {
-                    numberOfBytesReceived = clientSocket.EndReceive(ar);
-                }
-                catch (ArgumentException) // The IAsyncResult object was not returned from the corresponding synchronous method on this class.
-                {
-                    m_isConnected = false;
-                    state.ReceiveBuffer.Dispose();
-                    return;
-                }
-                catch (ObjectDisposedException)
-                {
-                    m_isConnected = false;
-                    Log("[ReceiveCallback] EndReceive ObjectDisposedException");
-                    state.ReceiveBuffer.Dispose();
-                    return;
-                }
-                catch (SocketException ex)
-                {
-                    m_isConnected = false;
-                    Log("[ReceiveCallback] EndReceive SocketException: " + ex.Message);
-                    state.ReceiveBuffer.Dispose();
-                    return;
-                }
+                    using var cts = new CancellationTokenSource(m_responseTimeoutInMilliseconds);
+                    var delayTask = Task.Delay(Timeout.Infinite, cts.Token);
+                    var completedTask = await Task.WhenAny(tcs.Task, delayTask);
 
-                if (numberOfBytesReceived == 0)
-                {
-                    m_isConnected = false;
-                    state.ReceiveBuffer.Dispose();
-                }
-                else
-                {
-                    NBTConnectionReceiveBuffer buffer = state.ReceiveBuffer;
-                    buffer.SetNumberOfBytesReceived(numberOfBytesReceived);
-                    ProcessConnectionBuffer(state);
-
-                    if (clientSocket.Connected)
+                    if (completedTask == tcs.Task)
                     {
-                        try
-                        {
-                            clientSocket.BeginReceive(buffer.Buffer, buffer.WriteOffset, buffer.AvailableLength, SocketFlags.None, new AsyncCallback(OnClientSocketReceive), state);
-                        }
-                        catch (ObjectDisposedException)
-                        {
-                            m_isConnected = false;
-                            Log("[ReceiveCallback] BeginReceive ObjectDisposedException");
-                            buffer.Dispose();
-                        }
-                        catch (SocketException ex)
-                        {
-                            m_isConnected = false;
-                            Log("[ReceiveCallback] BeginReceive SocketException: " + ex.Message);
-                            buffer.Dispose();
-                        }
+                        cts.Cancel();
+                        var command = await tcs.Task;
+                        return command;
                     }
-                }
-            }
-        }
 
-        private void ProcessConnectionBuffer(ConnectionState state)
-        {
-            NBTConnectionReceiveBuffer receiveBuffer = state.ReceiveBuffer;
-            while (receiveBuffer.HasCompletePacket())
-            {
-                SessionPacket packet = null;
-                try
-                {
-                    packet = receiveBuffer.DequeuePacket();
+                    // Timeout - cancel delay task before CTS disposal
+                    cts.Cancel();
+                    DiagnosticLogger?.Invoke($"Command {messageID} timed out, closing connection");
+                    _pendingCleanup = Task.Factory.StartNew(
+                        () => CleanupAsync(false),
+                        CancellationToken.None,
+                        TaskCreationOptions.None,
+                        TaskScheduler.Current
+                    ).Unwrap();  // Fire-and-forget, store task
                 }
-                catch (Exception)
+                catch (TaskCanceledException)
                 {
-                    Log("[ProcessConnectionBuffer] Invalid packet");
-                    state.ClientSocket.Close();
-                    state.ReceiveBuffer.Dispose();
-                    break;
+                    // Timeout or cancellation
                 }
-
-                if (packet != null)
+                catch (OperationCanceledException)
                 {
-                    ProcessPacket(packet, state);
+                    // Timeout or cancellation
                 }
-            }
-        }
-
-        private void ProcessPacket(SessionPacket packet, ConnectionState state)
-        {
-            if (packet is SessionMessagePacket)
-            {
-                byte[] messageBytes;
-                if (m_dialect >= SMB2Dialect.SMB300 && SMB2TransformHeader.IsTransformHeader(packet.Trailer, 0))
+                catch (AggregateException ex) when (ex.InnerException is OperationCanceledException)
                 {
-                    SMB2TransformHeader transformHeader = new SMB2TransformHeader(packet.Trailer, 0);
-                    byte[] encryptedMessage = ByteReader.ReadBytes(packet.Trailer, SMB2TransformHeader.Length, (int)transformHeader.OriginalMessageSize);
-                    messageBytes = SMB2Cryptography.DecryptMessage(m_decryptionKey, transformHeader, encryptedMessage);
+                    // Timeout or cancellation
                 }
-                else
+                finally
                 {
-                    messageBytes = packet.Trailer;
+                    m_pendingCommands.TryRemove(messageID, out _);
                 }
-
-                SMB2Command command;
-                try
-                {
-                    command = SMB2Command.ReadResponse(messageBytes, 0);
-                }
-                catch (Exception ex)
-                {
-                    Log("Invalid SMB2 response: " + ex.Message);
-                    state.ClientSocket.Close();
-                    m_isConnected = false;
-                    state.ReceiveBuffer.Dispose();
-                    return;
-                }
-
-                if (m_preauthIntegrityHashValue != null && (command is NegotiateResponse || (command is SessionSetupResponse sessionSetupResponse && sessionSetupResponse.Header.Status == NTStatus.STATUS_MORE_PROCESSING_REQUIRED)))
-                {
-                    m_preauthIntegrityHashValue = SMB2Cryptography.ComputeHash(HashAlgorithm.SHA512, ByteUtils.Concatenate(m_preauthIntegrityHashValue, messageBytes));
-                }
-
-                m_availableCredits += command.Header.Credits;
-
-                if (m_transport == SMBTransportType.DirectTCPTransport && command is NegotiateResponse negotiateResponse)
-                {
-                    m_connectionSupportsMultiCredit = (negotiateResponse.Capabilities & Capabilities.LargeMTU) > 0;
-                    if (m_connectionSupportsMultiCredit)
-                    {
-                        // [MS-SMB2] 3.2.5.1 Receiving Any Message - If the message size received exceeds Connection.MaxTransactSize, the client SHOULD disconnect the connection.
-                        // Note: Windows clients do not enforce the MaxTransactSize value.
-                        // We use a value that we have observed to work well with both Microsoft and non-Microsoft servers.
-                        // see https://github.com/TalAloni/SMBLibrary/issues/239
-                        int serverMaxTransactSize = (int)Math.Max(negotiateResponse.MaxTransactSize, negotiateResponse.MaxReadSize);
-                        int maxPacketSize = SessionPacket.HeaderLength + (int)Math.Min(serverMaxTransactSize, ClientMaxTransactSize) + 256;
-                        if (maxPacketSize > state.ReceiveBuffer.Buffer.Length)
-                        {
-                            state.ReceiveBuffer.IncreaseBufferSize(maxPacketSize);
-                        }
-                    }
-                }
-
-                // [MS-SMB2] 3.2.5.1.2 - If the MessageId is 0xFFFFFFFFFFFFFFFF, this is not a reply to a previous request,
-                // and the client MUST NOT attempt to locate the request, but instead process it as follows:
-                // If the command field in the SMB2 header is SMB2 OPLOCK_BREAK, it MUST be processed as specified in 3.2.5.19.
-                // Otherwise, the response MUST be discarded as invalid.
-                if (command.Header.MessageID != 0xFFFFFFFFFFFFFFFF || command.Header.Command == SMB2CommandName.OplockBreak)
-                {
-                    lock (m_incomingQueueLock)
-                    {
-                        m_incomingQueue.Add(command);
-                        m_incomingQueueEventHandle.Set();
-                    }
-                }
-            }
-            else if ((packet is PositiveSessionResponsePacket || packet is NegativeSessionResponsePacket) && m_transport == SMBTransportType.NetBiosOverTCP)
-            {
-                m_sessionResponsePacket = packet;
-                m_sessionResponseEventHandle.Set();
-            }
-            else if (packet is SessionKeepAlivePacket && m_transport == SMBTransportType.NetBiosOverTCP)
-            {
-                // [RFC 1001] NetBIOS session keep alives do not require a response from the NetBIOS peer
-            }
-            else
-            {
-                Log("Inappropriate NetBIOS session packet");
-                state.ClientSocket.Close();
-                state.ReceiveBuffer.Dispose();
-            }
-        }
-
-        internal SMB2Command WaitForCommand(ulong messageID)
-        {
-            return WaitForCommand(messageID, out bool _);
-        }
-
-        internal SMB2Command WaitForCommand(ulong messageID, out bool connectionTerminated)
-        {
-            connectionTerminated = false;
-            Stopwatch stopwatch = new Stopwatch();
-            stopwatch.Start();
-            while (stopwatch.ElapsedMilliseconds < m_responseTimeoutInMilliseconds && !(connectionTerminated = !m_clientSocket.Connected))
-            {
-                lock (m_incomingQueueLock)
-                {
-                    for (int index = 0; index < m_incomingQueue.Count; index++)
-                    {
-                        SMB2Command command = m_incomingQueue[index];
-
-                        if (command.Header.MessageID == messageID)
-                        {
-                            m_incomingQueue.RemoveAt(index);
-                            if (command.Header.IsAsync && command.Header.Status == NTStatus.STATUS_PENDING)
-                            {
-                                index--;
-                                continue;
-                            }
-                            return command;
-                        }
-                    }
-                }
-                m_incomingQueueEventHandle.WaitOne(100);
             }
             return null;
         }
 
-        internal SessionPacket WaitForSessionResponsePacket()
+        internal async Task<SessionPacket?> WaitForSessionResponsePacketAsync()
         {
-            Stopwatch stopwatch = new Stopwatch();
-            stopwatch.Start();
-            while (stopwatch.ElapsedMilliseconds < m_responseTimeoutInMilliseconds)
-            {
-                if (m_sessionResponsePacket != null)
-                {
-                    SessionPacket result = m_sessionResponsePacket;
-                    m_sessionResponsePacket = null;
-                    return result;
-                }
+            var tcs = new TaskCompletionSource<SessionPacket>();
+            m_sessionResponseTcs = tcs;
 
-                m_sessionResponseEventHandle.WaitOne(100);
+            using var cts = new CancellationTokenSource(m_responseTimeoutInMilliseconds);
+            var timeoutTask = Task.Delay(Timeout.Infinite, cts.Token);
+            var completedTask = await Task.WhenAny(tcs.Task, timeoutTask);
+
+            // Atomically clear TCS reference to prevent DispatchParsedPacket from completing abandoned task
+            Interlocked.Exchange(ref m_sessionResponseTcs, null);
+
+            if (completedTask == tcs.Task)
+            {
+                cts.Cancel();
+                return await tcs.Task;
             }
 
+            // Timeout - cancel delay task before CTS disposal
+            cts.Cancel();
             return null;
         }
 
-        private void Log(string message)
+        internal async Task<(SMB2Command?, bool connectionTerminated)> WaitForCommand2Async(ulong messageID)
         {
-            System.Diagnostics.Debug.Print(message);
+            var response = await WaitForCommandAsync(messageID);
+
+            // Check if connection is still valid - use _pipeline since it owns the socket
+            bool connectionTerminated = (_state < ConnectionState.Connected || _pipeline == null);
+
+            return (response, connectionTerminated);
         }
 
-        internal void TrySendCommand(SMB2Command request)
+        internal Task TrySendCommandAsync(SMB2Command request)
         {
-            TrySendCommand(request, m_encryptSessionData);
+            return TrySendCommandAsync(request, m_encryptSessionData);
         }
 
-        internal void TrySendCommand(SMB2Command request, bool encryptData)
+        internal async Task TrySendCommandAsync(SMB2Command request, bool encryptData)
         {
-            if (!m_connectionSupportsMultiCredit && request.Header.CreditCharge > 1)
+            if (m_dialect == SMB2Dialect.SMB202 || m_transport == SMBTransportType.NetBiosOverTCP)
             {
-                throw new Exception("Attempted to read or write more data than allowed for this connection");
-            }
-
-            if (!m_connectionSupportsMultiCredit)
-            {
-                // [MS-SMB2] 3.2.4.1.5 If [..] Connection.SupportsMultiCredit is FALSE, CreditCharge SHOULD be set to 0.
                 request.Header.CreditCharge = 0;
                 request.Header.Credits = 1;
-                m_availableCredits -= 1;
+                // For SMB 2.0.2, credits are simpler - just consume 1
+                if (!_credits.TryConsume(1, out ushort grant))
+                {
+                    throw new InvalidOperationException("Not enough credits");
+                }
             }
             else
             {
                 if (request.Header.CreditCharge == 0)
                 {
-                    // [MS-SMB2] 3.2.4.1.5 If Connection.SupportsMultiCredit is TRUE:
-                    // For READ, WRITE, IOCTL, and QUERY_DIRECTORY requests, CreditCharge field in the SMB2 header SHOULD be set to [..] the value computed.
-                    // For all other requests, the client MUST set CreditCharge to 1.
                     request.Header.CreditCharge = 1;
                 }
 
-                if (m_availableCredits < request.Header.CreditCharge)
+                if (!_credits.TryConsume(request.Header.CreditCharge, out ushort grant))
                 {
-                    throw new Exception("Not enough credits");
+                    throw new InvalidOperationException("Not enough credits");
                 }
 
-                m_availableCredits -= request.Header.CreditCharge;
-
-                if (m_availableCredits < DesiredCredits)
-                {
-                    request.Header.Credits += (ushort)(DesiredCredits - m_availableCredits);
-                }
+                request.Header.Credits = grant;
             }
 
             request.Header.MessageID = m_messageID;
             request.Header.SessionID = m_sessionID;
+
+            // Register pending response BEFORE sending the command to avoid race condition
+            var tcs = new TaskCompletionSource<SMB2Command>(TaskCreationOptions.RunContinuationsAsynchronously);
+            m_pendingCommands[request.Header.MessageID] = tcs;
+
             // [MS-SMB2] If the client encrypts the message [..] then the client MUST set the Signature field of the SMB2 header to zero
             if (m_signingRequired && !encryptData)
             {
@@ -699,8 +1037,9 @@ namespace SMBLibrary.Client
                     request.Header.Signature = ByteReader.ReadBytes(signature, 0, 16);
                 }
             }
-            TrySendCommand(m_clientSocket, request, encryptData ? m_encryptionKey : null);
-            if (!m_connectionSupportsMultiCredit)
+
+            await TrySendCommandAsync(m_clientSocket!, request, encryptData ? m_encryptionKey : null);
+            if (m_dialect == SMB2Dialect.SMB202 || m_transport == SMBTransportType.NetBiosOverTCP)
             {
                 m_messageID++;
             }
@@ -710,13 +1049,16 @@ namespace SMBLibrary.Client
             }
         }
 
+#if SMB311_CLIENT
         /// <remarks>SMB 3.1.1 only</remarks>
         private List<NegotiateContext> GetNegotiateContextList()
         {
             PreAuthIntegrityCapabilities preAuthIntegrityCapabilities = new PreAuthIntegrityCapabilities();
             preAuthIntegrityCapabilities.HashAlgorithms.Add(HashAlgorithm.SHA512);
             preAuthIntegrityCapabilities.Salt = new byte[32];
-            new Random().NextBytes(preAuthIntegrityCapabilities.Salt);
+
+            using var rng = RandomNumberGenerator.Create();
+            rng.GetBytes(preAuthIntegrityCapabilities.Salt);
 
             EncryptionCapabilities encryptionCapabilities = new EncryptionCapabilities();
             encryptionCapabilities.Ciphers.Add(CipherAlgorithm.Aes128Ccm);
@@ -727,6 +1069,7 @@ namespace SMBLibrary.Client
                 encryptionCapabilities
             };
         }
+#endif
 
         public uint MaxTransactSize
         {
@@ -756,11 +1099,32 @@ namespace SMBLibrary.Client
         {
             get
             {
-                return m_isConnected;
+                return _state >= ConnectionState.Connected && _state < ConnectionState.Disposed;
             }
         }
 
-        private void TrySendCommand(Socket socket, SMB2Command request, byte[] encryptionKey)
+        public bool IsLoggedIn
+        {
+            get
+            {
+                return _state == ConnectionState.LoggedIn;
+            }
+        }
+
+        public async Task<NTStatus> EchoAsync()
+        {
+            var request = new EchoRequest();
+            await TrySendCommandAsync(request);
+            var response = await WaitForCommandAsync(request.MessageID);
+            if (response != null)
+            {
+                return response.Header.Status;
+            }
+
+            return NTStatus.STATUS_INVALID_SMB;
+        }
+
+        private async Task TrySendCommandAsync(Socket socket, SMB2Command request, byte[]? encryptionKey)
         {
             SessionMessagePacket packet = new SessionMessagePacket();
             if (encryptionKey != null)
@@ -776,23 +1140,80 @@ namespace SMBLibrary.Client
                     m_preauthIntegrityHashValue = SMB2Cryptography.ComputeHash(HashAlgorithm.SHA512, ByteUtils.Concatenate(m_preauthIntegrityHashValue, packet.Trailer));
                 }
             }
-            TrySendPacket(socket, packet);
+
+            await TrySendPacketAsync(socket, packet);
         }
 
-        private void TrySendPacket(Socket socket, SessionPacket packet)
+        private async Task TrySendPacketAsync(Socket socket, SessionPacket packet)
         {
             try
             {
-                byte[] packetBytes = packet.GetBytes();
-                socket.Send(packetBytes);
+                byte[] buffer = ArrayPool<byte>.Shared.Rent(packet.Length);
+                try
+                {
+                    int size = packet.GetBytes(buffer, 0);
+                    await socket.SendAsync(new ArraySegment<byte>(buffer, 0, size), SocketFlags.None);
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(buffer);
+                }
             }
-            catch (SocketException)
+            catch (SocketException ex)
             {
-                m_isConnected = false;
+                await OnSocketError(ex);
             }
-            catch (ObjectDisposedException)
+            catch (ObjectDisposedException ex)
             {
-                m_isConnected = false;
+                await OnSocketError(ex);
+            }
+        }
+
+        private void DispatchParsedPacket(SessionPacket? packet)
+        {
+            // This logic should match the old ProcessPacket, but without ConnectionState
+            if (packet is SessionMessagePacket)
+            {
+                byte[] messageBytes;
+#pragma warning disable S1066 // Collapsible if statements - kept separate for clarity
+                if (m_dialect >= SMB2Dialect.SMB300 && SMB2TransformHeader.IsTransformHeader(packet.Trailer, 0))
+                {
+                    SMB2TransformHeader transformHeader = new SMB2TransformHeader(packet.Trailer, 0);
+                    byte[] encryptedMessage = ByteReader.ReadBytes(packet.Trailer, SMB2TransformHeader.Length, (int)transformHeader.OriginalMessageSize);
+                    messageBytes = SMB2Cryptography.DecryptMessage(m_decryptionKey, transformHeader, encryptedMessage);
+                }
+#pragma warning restore S1066
+                else
+                {
+                    messageBytes = packet.Trailer;
+                }
+                SMB2Command command;
+                try
+                {
+                    command = SMB2Command.ReadResponse(messageBytes, 0);
+                }
+                catch { return; }
+                if (m_preauthIntegrityHashValue != null && (command is NegotiateResponse || (command is SessionSetupResponse sessionSetupResponse && sessionSetupResponse.Header.Status == NTStatus.STATUS_MORE_PROCESSING_REQUIRED)))
+                {
+                    m_preauthIntegrityHashValue = SMB2Cryptography.ComputeHash(HashAlgorithm.SHA512, ByteUtils.Concatenate(m_preauthIntegrityHashValue, messageBytes));
+                }
+                _credits.Return(command.Header.Credits);
+
+                if (command.Header.MessageID != 0xFFFFFFFFFFFFFFFF || command.Header.Command == SMB2CommandName.OplockBreak)
+                {
+                    if (m_pendingCommands.TryGetValue(command.Header.MessageID, out var tcs))
+                    {
+                        // Don't complete TCS for pending responses - wait for final response
+                        if (!(command.Header.IsAsync && command.Header.Status == NTStatus.STATUS_PENDING))
+                        {
+                            tcs.SetResult(command);
+                        }
+                    }
+                }
+            }
+            else if ((packet is PositiveSessionResponsePacket || packet is NegativeSessionResponsePacket) && m_transport == SMBTransportType.NetBiosOverTCP)
+            {
+                m_sessionResponseTcs?.TrySetResult(packet);
             }
         }
     }

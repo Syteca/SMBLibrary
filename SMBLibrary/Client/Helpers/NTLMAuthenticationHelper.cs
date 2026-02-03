@@ -61,7 +61,8 @@ namespace SMBLibrary.Client
 
             DateTime time = DateTime.UtcNow;
             byte[] clientChallenge = new byte[8];
-            new Random().NextBytes(clientChallenge);
+            using var rng = RandomNumberGenerator.Create();
+            rng.GetBytes(clientChallenge);
 
             AuthenticateMessage authenticateMessage = new AuthenticateMessage();
             // https://msdn.microsoft.com/en-us/library/cc236676.aspx
@@ -122,7 +123,7 @@ namespace SMBLibrary.Client
                     authenticateMessage.LmChallengeResponse = ByteUtils.Concatenate(clientChallenge, new byte[16]);
                     authenticateMessage.NtChallengeResponse = NTLMCryptography.ComputeNTLMv1ExtendedSessionSecurityResponse(challengeMessage.ServerChallenge, clientChallenge, password);
                 }
-                
+
                 sessionBaseKey = new MD4().GetByteHashFromBytes(NTLMCryptography.NTOWFv1(password));
                 byte[] lmowf = NTLMCryptography.LMOWFv1(password);
                 keyExchangeKey = NTLMCryptography.KXKey(sessionBaseKey, authenticateMessage.NegotiateFlags, authenticateMessage.LmChallengeResponse, challengeMessage.ServerChallenge, lmowf);
@@ -143,7 +144,7 @@ namespace SMBLibrary.Client
                     authenticateMessage.LmChallengeResponse = NTLMCryptography.ComputeLMv2Response(challengeMessage.ServerChallenge, clientChallenge, password, userName, challengeMessage.TargetName);
                     authenticateMessage.NtChallengeResponse = ByteUtils.Concatenate(ntProofStr, clientChallengeStructurePadded);
                 }
-                
+
                 byte[] responseKeyNT = NTLMCryptography.NTOWFv2(password, userName, domainName);
                 sessionBaseKey = new HMACMD5(responseKeyNT).ComputeHash(ntProofStr);
                 keyExchangeKey = sessionBaseKey;
@@ -155,7 +156,7 @@ namespace SMBLibrary.Client
             if ((challengeMessage.NegotiateFlags & NegotiateFlags.KeyExchange) > 0)
             {
                 sessionKey = new byte[16];
-                new Random().NextBytes(sessionKey);
+                rng.GetBytes(sessionKey);
                 authenticateMessage.EncryptedRandomSessionKey = RC4.Encrypt(keyExchangeKey, sessionKey);
             }
             else

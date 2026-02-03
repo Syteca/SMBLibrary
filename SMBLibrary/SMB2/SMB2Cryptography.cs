@@ -6,7 +6,9 @@
  */
 using System;
 using System.Security.Cryptography;
-using Utilities;
+using SMBLibrary.Utilities.ByteUtils;
+using SMBLibrary.Utilities.Cryptography;
+using AesCcm = SMBLibrary.Utilities.Cryptography.AesCcm;
 
 namespace SMBLibrary.SMB2
 {
@@ -92,7 +94,7 @@ namespace SMBLibrary.SMB2
             ByteWriter.WriteBytes(buffer, SMB2TransformHeader.Length, encryptedMessage);
             return buffer;
         }
-        
+
         public static byte[] EncryptMessage(byte[] key, byte[] nonce, byte[] message, ulong sessionID, out byte[] signature)
         {
             SMB2TransformHeader transformHeader = CreateTransformHeader(nonce, message.Length, sessionID);
@@ -136,7 +138,8 @@ namespace SMBLibrary.SMB2
         private static byte[] GenerateAesCcmNonce()
         {
             byte[] aesCcmNonce = new byte[AesCcmNonceLength];
-            new Random().NextBytes(aesCcmNonce);
+            using var rng = RandomNumberGenerator.Create();
+            rng.GetBytes(aesCcmNonce);
             return aesCcmNonce;
         }
 
