@@ -1,12 +1,11 @@
-﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
+﻿using Xunit;
 using SMBLibrary.DFS;
 
 namespace SMBLibrary.Tests.DFS
 {
-    [TestClass]
     public class RequestGetDfsReferralExTests
     {
-        [TestMethod]
+        [Fact]
         public void ParseRequestGetDfsReferralEx()
         {
             byte[] buffer = new byte[]
@@ -20,13 +19,13 @@ namespace SMBLibrary.Tests.DFS
             };
 
             RequestGetDfsReferralEx request = new RequestGetDfsReferralEx(buffer);
-            Assert.AreEqual(4, request.MaxReferralLevel);
-            Assert.AreEqual(RequestGetDfsReferralExFlags.SiteName, request.Flags);
-            Assert.AreEqual(@"\LAB.LOCAL\Files", request.RequestFileName);
-            Assert.AreEqual("Default-First-Site-Name", request.SiteName);
+            Assert.Equal(4, request.MaxReferralLevel);
+            Assert.Equal(RequestGetDfsReferralExFlags.SiteName, request.Flags);
+            Assert.Equal(@"\LAB.LOCAL\Files", request.RequestFileName);
+            Assert.Equal("Default-First-Site-Name", request.SiteName);
         }
 
-        [TestMethod]
+        [Fact]
         public void Parse_RequestGetDfsReferralEx_GetBytes()
         {
             RequestGetDfsReferralEx request = new RequestGetDfsReferralEx();
@@ -36,10 +35,10 @@ namespace SMBLibrary.Tests.DFS
             request.SiteName = @"Default-First-Site-Name";
 
             request = new RequestGetDfsReferralEx(request.GetBytes());
-            Assert.AreEqual(4, request.MaxReferralLevel);
-            Assert.AreEqual(RequestGetDfsReferralExFlags.SiteName, request.Flags);
-            Assert.AreEqual(@"\LAB.LOCAL\Files", request.RequestFileName);
-            Assert.AreEqual("Default-First-Site-Name", request.SiteName);
+            Assert.Equal(4, request.MaxReferralLevel);
+            Assert.Equal(RequestGetDfsReferralExFlags.SiteName, request.Flags);
+            Assert.Equal(@"\LAB.LOCAL\Files", request.RequestFileName);
+            Assert.Equal("Default-First-Site-Name", request.SiteName);
         }
     }
 }

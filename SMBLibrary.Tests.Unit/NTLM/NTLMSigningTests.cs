@@ -1,21 +1,22 @@
 /* Copyright (C) 2017-2024 Tal Aloni <tal.aloni.il@gmail.com>. All rights reserved.
- * 
+ *
  * You can redistribute this program and/or modify it under the terms of
  * the GNU Lesser Public License as published by the Free Software Foundation,
  * either version 3 of the License, or (at your option) any later version.
  */
 using System.Security.Cryptography;
-using Microsoft.VisualStudio.TestTools.UnitTesting;
+
 using SMBLibrary.Authentication.NTLM;
 using SMBLibrary.Utilities.ByteUtils;
 using Utilities;
+using Xunit;
 
-namespace SMBLibrary.Tests
+namespace SMBLibrary.Tests.Unit
 {
-    [TestClass]
+
     public class NTLMSigningTests
     {
-        [TestMethod]
+        [Fact]
         public void TestLMMIC()
         {
             string password = "Password";
@@ -47,10 +48,10 @@ namespace SMBLibrary.Tests
             byte[] exportedSessionKey = GetExportedSessionKey(sessionBaseKey, authenticateMessage, serverChallenge, lmowf);
 
             bool isMicValid = NTLMCryptography.ValidateAuthenticateMessageMIC(exportedSessionKey, type1, type2, type3);
-            Assert.IsTrue(isMicValid);
+            Assert.True(isMicValid);
         }
 
-        [TestMethod]
+        [Fact]
         public void TestNTLMv1MIC()
         {
             string password = "Password";
@@ -82,10 +83,10 @@ namespace SMBLibrary.Tests
             byte[] exportedSessionKey = GetExportedSessionKey(sessionBaseKey, authenticateMessage, serverChallenge, lmowf);
 
             bool isMicValid = NTLMCryptography.ValidateAuthenticateMessageMIC(exportedSessionKey, type1, type2, type3);
-            Assert.IsTrue(isMicValid);
+            Assert.True(isMicValid);
         }
 
-        [TestMethod]
+        [Fact]
         public void TestNTLMv1ExtendedSessionSecurityKeyExchangeMIC()
         {
             string password = "Password";
@@ -123,10 +124,10 @@ namespace SMBLibrary.Tests
             byte[] exportedSessionKey = GetExportedSessionKey(sessionBaseKey, authenticateMessage, serverChallenge, lmowf);
 
             bool isMicValid = NTLMCryptography.ValidateAuthenticateMessageMIC(exportedSessionKey, type1, type2, type3);
-            Assert.IsTrue(isMicValid);
+            Assert.True(isMicValid);
         }
 
-        [TestMethod]
+        [Fact]
         public void TestNTLMv2KeyExchangeMIC()
         {
             byte[] responseKeyNT = NTLMCryptography.NTOWFv2("Password", "User", "TAL-VM6");
@@ -179,10 +180,10 @@ namespace SMBLibrary.Tests
             byte[] exportedSessionKey = GetExportedSessionKey(sessionBaseKey, authenticateMessage, serverChallenge, null);
 
             bool isMicValid = NTLMCryptography.ValidateAuthenticateMessageMIC(exportedSessionKey, type1, type2, type3);
-            Assert.IsTrue(isMicValid);
+            Assert.True(isMicValid);
         }
 
-        [TestMethod]
+        [Fact]
         public void Test_ComputeClientSignKey()
         {
             // Arrange
@@ -193,10 +194,10 @@ namespace SMBLibrary.Tests
             byte[] signKey = NTLMCryptography.ComputeClientSignKey(exportedSessionKey);
 
             // Assert
-            Assert.IsTrue(ByteUtils.AreByteArraysEqual(expected, signKey));
+            Assert.True(ByteUtils.AreByteArraysEqual(expected, signKey));
         }
 
-        [TestMethod]
+        [Fact]
         public void Test_ComputeClientSealKey()
         {
             // Arrange
@@ -207,10 +208,10 @@ namespace SMBLibrary.Tests
             byte[] sealKey = NTLMCryptography.ComputeClientSealKey(exportedSessionKey);
 
             // Assert
-            Assert.IsTrue(ByteUtils.AreByteArraysEqual(expected, sealKey));
+            Assert.True(ByteUtils.AreByteArraysEqual(expected, sealKey));
         }
 
-        [TestMethod]
+        [Fact]
         public void Test_ComputeMechListMIC()
         {
             // Arrange
@@ -220,9 +221,9 @@ namespace SMBLibrary.Tests
 
             // Act
             byte[] mic = NTLMCryptography.ComputeMechListMIC(exportedSessionKey, mechListMicBytes);
-            
+
             // Assert
-            Assert.IsTrue(ByteUtils.AreByteArraysEqual(mic, expectedMic));
+            Assert.True(ByteUtils.AreByteArraysEqual(mic, expectedMic));
         }
 
         private static byte[] GetExportedSessionKey(byte[] sessionBaseKey, AuthenticateMessage message, byte[] serverChallenge, byte[] lmowf)
@@ -245,6 +246,6 @@ namespace SMBLibrary.Tests
             {
                 return keyExchangeKey;
             }
-        }   
+        }
     }
 }

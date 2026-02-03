@@ -1,15 +1,16 @@
-/* Copyright (C) 2019-2025 Tal Aloni <tal.aloni.il@gmail.com>. All rights reserved.
- * 
+/* Copyright (C) 2019-2024 Tal Aloni <tal.aloni.il@gmail.com>. All rights reserved.
+ *
  * You can redistribute this program and/or modify it under the terms of
  * the GNU Lesser Public License as published by the Free Software Foundation,
  * either version 3 of the License, or (at your option) any later version.
  */
 using System.Threading;
-using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Xunit;
 
-namespace SMBLibrary.Tests
+
+namespace SMBLibrary.Tests.Unit
 {
-    [TestClass]
+
     public abstract class NTFileStoreTests
     {
         private INTFileStore m_fileStore;
@@ -20,20 +21,25 @@ namespace SMBLibrary.Tests
         public NTFileStoreTests(INTFileStore fileStore)
         {
             m_fileStore = fileStore;
+
+            object handle;
+            FileStatus fileStatus;
+            NTStatus status = m_fileStore.CreateFile(out handle, out fileStatus, TestDirName, AccessMask.GENERIC_ALL, FileAttributes.Directory, ShareAccess.Read, CreateDisposition.FILE_OPEN_IF, CreateOptions.FILE_DIRECTORY_FILE, null);
+            Assert.True(status == NTStatus.STATUS_SUCCESS);
+            status = m_fileStore.CloseFile(handle);
+            Assert.True(status == NTStatus.STATUS_SUCCESS);
         }
 
-        [TestMethod]
-        public virtual void TestCancel()
+        [Fact]
+        public void TestCancel()
         {
-            CreateTestDirectory();
-
             object handle;
             FileStatus fileStatus;
             m_fileStore.CreateFile(out handle, out fileStatus, TestDirName, AccessMask.GENERIC_ALL, FileAttributes.Directory, ShareAccess.Read, CreateDisposition.FILE_OPEN, CreateOptions.FILE_DIRECTORY_FILE, null);
 
             object ioRequest = null;
             NTStatus status = m_fileStore.NotifyChange(out ioRequest, handle, NotifyChangeFilter.FileName | NotifyChangeFilter.LastWrite | NotifyChangeFilter.DirName, false, 8192, OnNotifyChangeCompleted, null);
-            Assert.IsTrue(status == NTStatus.STATUS_PENDING);
+            Assert.True(status == NTStatus.STATUS_PENDING);
 
             Thread.Sleep(1);
             m_fileStore.Cancel(ioRequest);
@@ -42,22 +48,12 @@ namespace SMBLibrary.Tests
             {
                 Thread.Sleep(1);
             }
-            Assert.IsTrue(m_notifyChangeStatus.Value == NTStatus.STATUS_CANCELLED);
+            Assert.True(m_notifyChangeStatus.Value == NTStatus.STATUS_CANCELLED);
         }
 
         private void OnNotifyChangeCompleted(NTStatus status, byte[] buffer, object context)
         {
             m_notifyChangeStatus = status;
-        }
-
-        private void CreateTestDirectory()
-        {
-            object handle;
-            FileStatus fileStatus;
-            NTStatus status = m_fileStore.CreateFile(out handle, out fileStatus, TestDirName, AccessMask.GENERIC_ALL, FileAttributes.Directory, ShareAccess.Read, CreateDisposition.FILE_OPEN_IF, CreateOptions.FILE_DIRECTORY_FILE, null);
-            Assert.IsTrue(status == NTStatus.STATUS_SUCCESS);
-            status = m_fileStore.CloseFile(handle);
-            Assert.IsTrue(status == NTStatus.STATUS_SUCCESS);
         }
     }
 }

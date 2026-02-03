@@ -1,30 +1,31 @@
 ﻿/* Copyright (C) 2024 Tal Aloni <tal.aloni.il@gmail.com>. All rights reserved.
- * 
+ *
  * You can redistribute this program and/or modify it under the terms of
  * the GNU Lesser Public License as published by the Free Software Foundation,
  * either version 3 of the License, or (at your option) any later version.
  */
-using Microsoft.VisualStudio.TestTools.UnitTesting;
+
 using SMBLibrary.SMB2;
 using System;
+using Xunit;
 
-namespace SMBLibrary.Tests.SMB2
+namespace SMBLibrary.Tests.Unit.SMB2
 {
-    [TestClass]
+
     public class NegotiateRequestParsingTests
     {
-        [TestMethod]
+        [Fact]
         public void ParseNegotiateRequestWithNegotiateContextList_WhenOffsetIsZero()
         {
             byte[] negotiateRequestCommandBytes = GetNegotiateRequestWithNegotiateContextListBytes();
             NegotiateRequest negotiateRequest = new NegotiateRequest(negotiateRequestCommandBytes, 0);
-            Assert.AreEqual(5, negotiateRequest.Dialects.Count);
-            Assert.AreEqual(4, negotiateRequest.NegotiateContextList.Count);
-            Assert.AreEqual(NegotiateContextType.SMB2_PREAUTH_INTEGRITY_CAPABILITIES, negotiateRequest.NegotiateContextList[0].ContextType);
-            Assert.AreEqual(NegotiateContextType.SMB2_ENCRYPTION_CAPABILITIES, negotiateRequest.NegotiateContextList[1].ContextType);
+            Assert.Equal(5, negotiateRequest.Dialects.Count);
+            Assert.Equal(4, negotiateRequest.NegotiateContextList.Count);
+            Assert.Equal(NegotiateContextType.SMB2_PREAUTH_INTEGRITY_CAPABILITIES, negotiateRequest.NegotiateContextList[0].ContextType);
+            Assert.Equal(NegotiateContextType.SMB2_ENCRYPTION_CAPABILITIES, negotiateRequest.NegotiateContextList[1].ContextType);
         }
 
-        [TestMethod]
+        [Fact]
         public void ParseNegotiateRequestWithNegotiateContextList_WhenOffsetIsNonZero()
         {
             // Test non-zero offset
@@ -33,23 +34,23 @@ namespace SMBLibrary.Tests.SMB2
             Array.Copy(negotiateRequestCommandBytes, 0, buffer, 2, negotiateRequestCommandBytes.Length);
 
             NegotiateRequest negotiateRequest = new NegotiateRequest(buffer, 2);
-            Assert.AreEqual(5, negotiateRequest.Dialects.Count);
-            Assert.AreEqual(4, negotiateRequest.NegotiateContextList.Count);
-            Assert.AreEqual(NegotiateContextType.SMB2_PREAUTH_INTEGRITY_CAPABILITIES, negotiateRequest.NegotiateContextList[0].ContextType);
-            Assert.AreEqual(NegotiateContextType.SMB2_ENCRYPTION_CAPABILITIES, negotiateRequest.NegotiateContextList[1].ContextType);
+            Assert.Equal(5, negotiateRequest.Dialects.Count);
+            Assert.Equal(4, negotiateRequest.NegotiateContextList.Count);
+            Assert.Equal(NegotiateContextType.SMB2_PREAUTH_INTEGRITY_CAPABILITIES, negotiateRequest.NegotiateContextList[0].ContextType);
+            Assert.Equal(NegotiateContextType.SMB2_ENCRYPTION_CAPABILITIES, negotiateRequest.NegotiateContextList[1].ContextType);
         }
 
-        [TestMethod]
+        [Fact]
         public void ParseRewrittenNegotiateRequestWithNegotiateContextList()
         {
             byte[] negotiateRequestCommandBytes = GetNegotiateRequestWithNegotiateContextListBytes();
             NegotiateRequest negotiateRequest = new NegotiateRequest(negotiateRequestCommandBytes, 0);
             negotiateRequestCommandBytes = negotiateRequest.GetBytes();
             negotiateRequest = new NegotiateRequest(negotiateRequestCommandBytes, 0);
-            Assert.AreEqual(5, negotiateRequest.Dialects.Count);
-            Assert.AreEqual(4, negotiateRequest.NegotiateContextList.Count);
-            Assert.AreEqual(NegotiateContextType.SMB2_PREAUTH_INTEGRITY_CAPABILITIES, negotiateRequest.NegotiateContextList[0].ContextType);
-            Assert.AreEqual(NegotiateContextType.SMB2_ENCRYPTION_CAPABILITIES, negotiateRequest.NegotiateContextList[1].ContextType);
+            Assert.Equal(5, negotiateRequest.Dialects.Count);
+            Assert.Equal(4, negotiateRequest.NegotiateContextList.Count);
+            Assert.Equal(NegotiateContextType.SMB2_PREAUTH_INTEGRITY_CAPABILITIES, negotiateRequest.NegotiateContextList[0].ContextType);
+            Assert.Equal(NegotiateContextType.SMB2_ENCRYPTION_CAPABILITIES, negotiateRequest.NegotiateContextList[1].ContextType);
         }
 
         private static byte[] GetNegotiateRequestWithNegotiateContextListBytes()

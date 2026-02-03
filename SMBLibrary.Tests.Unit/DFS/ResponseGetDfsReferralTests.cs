@@ -4,17 +4,22 @@
  * the GNU Lesser Public License as published by the Free Software Foundation,
  * either version 3 of the License, or (at your option) any later version.
  */
-using Microsoft.VisualStudio.TestTools.UnitTesting;
+/* Copyright (C) 2025 Tal Aloni <tal.aloni.il@gmail.com>. All rights reserved.
+ * 
+ * You can redistribute this program and/or modify it under the terms of
+ * the GNU Lesser Public License as published by the Free Software Foundation,
+ * either version 3 of the License, or (at your option) any later version.
+ */
+using Xunit;
 using SMBLibrary.DFS;
 using System;
 using System.Collections.Generic;
 
 namespace SMBLibrary.Tests.DFS
 {
-    [TestClass]
     public class ResponseGetDfsReferralTests
     {
-        [TestMethod]
+        [Fact]
         public void ParseResponseGetDfsReferralWithSingleDfsReferralEntryV4()
         {
             // Arrange
@@ -42,21 +47,21 @@ namespace SMBLibrary.Tests.DFS
             ResponseGetDfsReferral response = new ResponseGetDfsReferral(buffer);
 
             // Assert
-            Assert.AreEqual(62, response.PathConsumed);
-            Assert.AreEqual(DfsReferralHeaderFlags.ReferralServers | DfsReferralHeaderFlags.StorageServers , response.ReferralHeaderFlags);
-            Assert.AreEqual(1, response.ReferralEntries.Count);
-            Assert.IsInstanceOfType(response.ReferralEntries[0], typeof(DfsReferralEntryV4));
+            Assert.Equal(62, response.PathConsumed);
+            Assert.Equal(DfsReferralHeaderFlags.ReferralServers | DfsReferralHeaderFlags.StorageServers , response.ReferralHeaderFlags);
+            Assert.Equal(1, response.ReferralEntries.Count);
+            Assert.IsType<DfsReferralEntryV4>(response.ReferralEntries[0]);
 
             DfsReferralEntryV4 entry = (DfsReferralEntryV4)response.ReferralEntries[0];
-            Assert.AreEqual((uint)300, entry.TimeToLive);
-            Assert.AreEqual(DfsReferralEntryFlags.TargetSetBoundary, entry.ReferralEntryFlags);
-            Assert.AreEqual("\\WIN-MQ83DE5NG72\\Dfs Namespace1", entry.DfsPath);
-            Assert.AreEqual("\\WIN-MQ83DE5NG72\\Dfs Namespace1", entry.DfsAlternatePath);
-            Assert.AreEqual("\\WIN-MQ83DE5NG72\\Dfs Namespace1", entry.NetworkAddress);
-            Assert.AreEqual(Guid.Empty, entry.ServiceSiteGuid);
+            Assert.Equal((uint)300, entry.TimeToLive);
+            Assert.Equal(DfsReferralEntryFlags.TargetSetBoundary, entry.ReferralEntryFlags);
+            Assert.Equal("\\WIN-MQ83DE5NG72\\Dfs Namespace1", entry.DfsPath);
+            Assert.Equal("\\WIN-MQ83DE5NG72\\Dfs Namespace1", entry.DfsAlternatePath);
+            Assert.Equal("\\WIN-MQ83DE5NG72\\Dfs Namespace1", entry.NetworkAddress);
+            Assert.Equal(Guid.Empty, entry.ServiceSiteGuid);
         }
 
-        [TestMethod]
+        [Fact]
         public void ParseResponseGetDfsReferralWithMultipleDfsReferralEntryV4()
         {
             // Arrange
@@ -86,30 +91,30 @@ namespace SMBLibrary.Tests.DFS
             ResponseGetDfsReferral response = new ResponseGetDfsReferral(buffer);
 
             // Assert
-            Assert.AreEqual(60, response.PathConsumed);
-            Assert.AreEqual(DfsReferralHeaderFlags.StorageServers, response.ReferralHeaderFlags);
-            Assert.AreEqual(2, response.ReferralEntries.Count);
-            Assert.IsInstanceOfType(response.ReferralEntries[0], typeof(DfsReferralEntryV4));
-            Assert.IsInstanceOfType(response.ReferralEntries[1], typeof(DfsReferralEntryV4));
+            Assert.Equal(60, response.PathConsumed);
+            Assert.Equal(DfsReferralHeaderFlags.StorageServers, response.ReferralHeaderFlags);
+            Assert.Equal(2, response.ReferralEntries.Count);
+            Assert.IsType<DfsReferralEntryV4>(response.ReferralEntries[0]);
+            Assert.IsType<DfsReferralEntryV4>(response.ReferralEntries[1]);
 
             DfsReferralEntryV4 entry1 = (DfsReferralEntryV4)response.ReferralEntries[0];
-            Assert.AreEqual((uint)300, entry1.TimeToLive);
-            Assert.AreEqual(DfsReferralEntryFlags.TargetSetBoundary, entry1.ReferralEntryFlags);
-            Assert.AreEqual("\\LAB-DC1.LAB.LOCAL\\Files\\Sales", entry1.DfsPath);
-            Assert.AreEqual("\\LAB-DC1.LAB.LOCAL\\Files\\Sales", entry1.DfsAlternatePath);
-            Assert.AreEqual("\\LAB-FS2\\Sales", entry1.NetworkAddress);
-            Assert.AreEqual(Guid.Empty, entry1.ServiceSiteGuid);
+            Assert.Equal((uint)300, entry1.TimeToLive);
+            Assert.Equal(DfsReferralEntryFlags.TargetSetBoundary, entry1.ReferralEntryFlags);
+            Assert.Equal("\\LAB-DC1.LAB.LOCAL\\Files\\Sales", entry1.DfsPath);
+            Assert.Equal("\\LAB-DC1.LAB.LOCAL\\Files\\Sales", entry1.DfsAlternatePath);
+            Assert.Equal("\\LAB-FS2\\Sales", entry1.NetworkAddress);
+            Assert.Equal(Guid.Empty, entry1.ServiceSiteGuid);
 
             DfsReferralEntryV4 entry2 = (DfsReferralEntryV4)response.ReferralEntries[1];
-            Assert.AreEqual((uint)300, entry2.TimeToLive);
-            Assert.AreEqual(DfsReferralEntryFlags.None, entry2.ReferralEntryFlags);
-            Assert.AreEqual("\\LAB-DC1.LAB.LOCAL\\Files\\Sales", entry2.DfsPath);
-            Assert.AreEqual("\\LAB-DC1.LAB.LOCAL\\Files\\Sales", entry2.DfsAlternatePath);
-            Assert.AreEqual("\\LAB-FS1\\Sales", entry2.NetworkAddress);
-            Assert.AreEqual(Guid.Empty, entry2.ServiceSiteGuid);
+            Assert.Equal((uint)300, entry2.TimeToLive);
+            Assert.Equal(DfsReferralEntryFlags.None, entry2.ReferralEntryFlags);
+            Assert.Equal("\\LAB-DC1.LAB.LOCAL\\Files\\Sales", entry2.DfsPath);
+            Assert.Equal("\\LAB-DC1.LAB.LOCAL\\Files\\Sales", entry2.DfsAlternatePath);
+            Assert.Equal("\\LAB-FS1\\Sales", entry2.NetworkAddress);
+            Assert.Equal(Guid.Empty, entry2.ServiceSiteGuid);
         }
 
-        [TestMethod]
+        [Fact]
         public void Parse_ResponseGetDfsReferralWithSingleDfsReferralEntryV4_GetBytes()
         {
             // Arrange
@@ -133,18 +138,18 @@ namespace SMBLibrary.Tests.DFS
             response = new ResponseGetDfsReferral(response.GetBytes());
 
             // Assert
-            Assert.AreEqual(62, response.PathConsumed);
-            Assert.AreEqual(DfsReferralHeaderFlags.ReferralServers | DfsReferralHeaderFlags.StorageServers, response.ReferralHeaderFlags);
-            Assert.AreEqual(1, response.ReferralEntries.Count);
-            Assert.IsInstanceOfType(response.ReferralEntries[0], typeof(DfsReferralEntryV4));
+            Assert.Equal(62, response.PathConsumed);
+            Assert.Equal(DfsReferralHeaderFlags.ReferralServers | DfsReferralHeaderFlags.StorageServers, response.ReferralHeaderFlags);
+            Assert.Equal(1, response.ReferralEntries.Count);
+            Assert.IsType<DfsReferralEntryV4>(response.ReferralEntries[0]);
 
             DfsReferralEntryV4 entry = (DfsReferralEntryV4)response.ReferralEntries[0];
-            Assert.AreEqual((uint)300, entry.TimeToLive);
-            Assert.AreEqual(DfsReferralEntryFlags.TargetSetBoundary, entry.ReferralEntryFlags);
-            Assert.AreEqual("\\WIN-MQ83DE5NG72\\Dfs Namespace1", entry.DfsPath);
-            Assert.AreEqual("\\WIN-MQ83DE5NG72\\Dfs Namespace1", entry.DfsAlternatePath);
-            Assert.AreEqual("\\WIN-MQ83DE5NG72\\Dfs Namespace1", entry.NetworkAddress);
-            Assert.AreEqual(Guid.Empty, entry.ServiceSiteGuid);
+            Assert.Equal((uint)300, entry.TimeToLive);
+            Assert.Equal(DfsReferralEntryFlags.TargetSetBoundary, entry.ReferralEntryFlags);
+            Assert.Equal("\\WIN-MQ83DE5NG72\\Dfs Namespace1", entry.DfsPath);
+            Assert.Equal("\\WIN-MQ83DE5NG72\\Dfs Namespace1", entry.DfsAlternatePath);
+            Assert.Equal("\\WIN-MQ83DE5NG72\\Dfs Namespace1", entry.NetworkAddress);
+            Assert.Equal(Guid.Empty, entry.ServiceSiteGuid);
         }
     }
 }

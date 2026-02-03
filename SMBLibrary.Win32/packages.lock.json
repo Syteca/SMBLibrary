@@ -34,7 +34,6 @@
         "type": "Project",
         "dependencies": {
           "Microsoft.Bcl.AsyncInterfaces": "[8.0.0, )",
-          "SMBLibrary.Utilities": "[1.0.0, )",
           "System.Buffers": "[4.6.0, )",
           "System.IO.Pipelines": "[8.0.0, )"
         }
@@ -74,7 +73,6 @@
         "type": "Project",
         "dependencies": {
           "Microsoft.Bcl.AsyncInterfaces": "[8.0.0, )",
-          "SMBLibrary.Utilities": "[1.0.0, )",
           "System.Buffers": "[4.6.0, )",
           "System.IO.Pipelines": "[8.0.0, )"
         }

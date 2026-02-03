@@ -1,24 +1,19 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
-    <PropertyGroup>
-        <TargetFrameworks>net48;net8.0</TargetFrameworks>
-        <RootNamespace>SMBLibrary.Tests</RootNamespace>
-        <OutputType>Library</OutputType>
-        <PackageId>SMBLibrary.Tests.Unit</PackageId>
-    </PropertyGroup>
-
-    <ItemGroup>
-        <ProjectReference Include="..\SMBLibrary.Win32\SMBLibrary.Win32.csproj"/>
-        <ProjectReference Include="..\SMBLibrary\SMBLibrary.csproj"/>
-    </ItemGroup>
-
-    <ItemGroup Condition="'$(Configuration)' != 'Release'">
-        <ProjectReference Include="..\Utilities\Utilities.csproj"/>
-    </ItemGroup>
-
-    <ItemGroup>
-        <PackageReference Include="Microsoft.NET.Test.Sdk"/>
-        <PackageReference Include="MSTest.TestAdapter"/>
-        <PackageReference Include="MSTest.TestFramework"/>
-    </ItemGroup>
+  <PropertyGroup>   
+      <TargetFrameworks>net48;net8.0</TargetFrameworks>
+    <OutputType>Library</OutputType>
+    <PackageId>SMBLibrary.Tests.Unit</PackageId>
+      <NoWarn>$(NoWarn);S2933;IDISP006;S927;S1117;S3925;CA1825;IDISP025;S1854;S2259;S1186;SYSLIB0021</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\SMBLibrary.Utilities\SMBLibrary.Utilities.csproj" />
+    <ProjectReference Include="..\SMBLibrary.Win32\SMBLibrary.Win32.csproj" />
+    <ProjectReference Include="..\SMBLibrary\SMBLibrary.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
 </Project>

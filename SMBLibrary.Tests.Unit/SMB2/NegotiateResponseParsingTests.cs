@@ -1,28 +1,29 @@
 ﻿/* Copyright (C) 2024 Tal Aloni <tal.aloni.il@gmail.com>. All rights reserved.
- * 
+ *
  * You can redistribute this program and/or modify it under the terms of
  * the GNU Lesser Public License as published by the Free Software Foundation,
  * either version 3 of the License, or (at your option) any later version.
  */
-using Microsoft.VisualStudio.TestTools.UnitTesting;
+
 using SMBLibrary.SMB2;
 using System;
+using Xunit;
 
-namespace SMBLibrary.Tests.SMB2
+namespace SMBLibrary.Tests.Unit.SMB2
 {
-    [TestClass]
+
     public class NegotiateResponseParsingTests
     {
-        [TestMethod]
+        [Fact]
         public void ParseNegotiateResponseWithNegotiateContextList_WhenOffsetIsZero()
         {
             byte[] negotiateResponseCommandBytes = GetNegotiateResponseWithNegotiateContextListBytes();
             NegotiateResponse negotiateResponse = new NegotiateResponse(negotiateResponseCommandBytes, 0);
-            Assert.AreEqual(SMB2Dialect.SMB311, negotiateResponse.DialectRevision);
-            Assert.AreEqual(2, negotiateResponse.NegotiateContextList.Count);
+            Assert.Equal(SMB2Dialect.SMB311, negotiateResponse.DialectRevision);
+            Assert.Equal(2, negotiateResponse.NegotiateContextList.Count);
         }
 
-        [TestMethod]
+        [Fact]
         public void ParseNegotiateResponseWithNegotiateContextList_WhenOffsetIsNonZero()
         {
             byte[] negotiateResponseCommandBytes = GetNegotiateResponseWithNegotiateContextListBytes();
@@ -30,19 +31,19 @@ namespace SMBLibrary.Tests.SMB2
             Array.Copy(negotiateResponseCommandBytes, 0, buffer, 2, negotiateResponseCommandBytes.Length);
 
             NegotiateResponse negotiateResponse = new NegotiateResponse(buffer, 2);
-            Assert.AreEqual(SMB2Dialect.SMB311, negotiateResponse.DialectRevision);
-            Assert.AreEqual(2, negotiateResponse.NegotiateContextList.Count);
+            Assert.Equal(SMB2Dialect.SMB311, negotiateResponse.DialectRevision);
+            Assert.Equal(2, negotiateResponse.NegotiateContextList.Count);
         }
 
-        [TestMethod]
+        [Fact]
         public void ParseRewrittenNegotiateResponseWithNegotiateContextList()
         {
             byte[] negotiateResponseCommandBytes = GetNegotiateResponseWithNegotiateContextListBytes();
             NegotiateResponse negotiateResponse = new NegotiateResponse(negotiateResponseCommandBytes, 0);
             negotiateResponseCommandBytes = negotiateResponse.GetBytes();
             negotiateResponse = new NegotiateResponse(negotiateResponseCommandBytes, 0);
-            Assert.AreEqual(SMB2Dialect.SMB311, negotiateResponse.DialectRevision);
-            Assert.AreEqual(2, negotiateResponse.NegotiateContextList.Count);
+            Assert.Equal(SMB2Dialect.SMB311, negotiateResponse.DialectRevision);
+            Assert.Equal(2, negotiateResponse.NegotiateContextList.Count);
         }
 
         private static byte[] GetNegotiateResponseWithNegotiateContextListBytes()

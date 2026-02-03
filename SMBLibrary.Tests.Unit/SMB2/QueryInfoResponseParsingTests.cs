@@ -1,26 +1,27 @@
 ﻿/* Copyright (C) 2024 Tal Aloni <tal.aloni.il@gmail.com>. All rights reserved.
- * 
+ *
  * You can redistribute this program and/or modify it under the terms of
  * the GNU Lesser Public License as published by the Free Software Foundation,
  * either version 3 of the License, or (at your option) any later version.
  */
-using Microsoft.VisualStudio.TestTools.UnitTesting;
-using SMBLibrary.SMB2;
 
-namespace SMBLibrary.Tests.SMB2
+using SMBLibrary.SMB2;
+using Xunit;
+
+namespace SMBLibrary.Tests.Unit.SMB2
 {
-    [TestClass]
+
     public class QueryInfoResponseParsingTests
     {
-        [TestMethod]
+        [Fact]
         public void ParseQueryInfoResponseWithSecurityInfo()
         {
             byte[] queryInfoResponseCommandBytes = GetQueryInfoResponseWithSecurityInfo();
             QueryInfoResponse queryInfoResponse = new QueryInfoResponse(queryInfoResponseCommandBytes, 0);
             SecurityDescriptor securityDescriptor = queryInfoResponse.GetSecurityInformation();
-            Assert.AreEqual(2, securityDescriptor.Dacl.Count);
-            Assert.IsInstanceOfType(securityDescriptor.Dacl[1], typeof(AccessAllowedACE));
-            Assert.AreEqual(1, ((AccessAllowedACE)securityDescriptor.Dacl[1]).Sid.Revision);
+            Assert.Equal(2, securityDescriptor.Dacl.Count);
+            Assert.IsType<AccessAllowedACE>(securityDescriptor.Dacl[1]);
+            Assert.Equal(1, ((AccessAllowedACE)securityDescriptor.Dacl[1]).Sid.Revision);
         }
 
 

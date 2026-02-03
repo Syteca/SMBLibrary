@@ -1,18 +1,19 @@
 /* Copyright (C) 2014-2019 Tal Aloni <tal.aloni.il@gmail.com>. All rights reserved.
- * 
+ *
  * You can redistribute this program and/or modify it under the terms of
  * the GNU Lesser Public License as published by the Free Software Foundation,
  * either version 3 of the License, or (at your option) any later version.
  */
-using Microsoft.VisualStudio.TestTools.UnitTesting;
-using SMBLibrary.Services;
 
-namespace SMBLibrary.Tests
+using SMBLibrary.Services;
+using Xunit;
+
+namespace SMBLibrary.Tests.Unit
 {
-    [TestClass]
+
     public class RPCTests
     {
-        [TestMethod]
+        [Fact]
         public void Decode_NetrWkstaGetInfoResponse()
         {
             byte[] buffer = new byte[]{ 0x64, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0xf4, 0x01, 0x00, 0x00, 0x04, 0x00, 0x02, 0x00,
@@ -23,23 +24,23 @@ namespace SMBLibrary.Tests
                                         0x47, 0x00, 0x52, 0x00, 0x4f, 0x00, 0x55, 0x00, 0x50, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
             NetrWkstaGetInfoResponse response = new NetrWkstaGetInfoResponse(buffer);
 
-            Assert.AreEqual((uint)100, response.WkstaInfo.Level);
-            Assert.IsInstanceOfType(response.WkstaInfo.Info, typeof(WorkstationInfo100));
-            Assert.AreEqual("TAL2-VM7", ((WorkstationInfo100)response.WkstaInfo.Info).ComputerName.Value);
+            Assert.Equal((uint)100, response.WkstaInfo.Level);
+            Assert.IsType<WorkstationInfo100>(response.WkstaInfo.Info);
+            Assert.Equal("TAL2-VM7", ((WorkstationInfo100)response.WkstaInfo.Info).ComputerName.Value);
         }
 
-        [TestMethod]
+        [Fact]
         public void Decode_NetrServerGetInfoResponse()
         {
             byte[] buffer = new byte[] { 0x65, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0xf4, 0x01, 0x00, 0x00, 0x04, 0x00, 0x02, 0x00, 0x05, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x03, 0x90, 0x84, 0x00, 0x08, 0x00, 0x02, 0x00, 0x0d, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0d, 0x00, 0x00, 0x00, 0x31, 0x00, 0x39, 0x00, 0x32, 0x00, 0x2e, 0x00, 0x31, 0x00, 0x36, 0x00, 0x38, 0x00, 0x2e, 0x00, 0x31, 0x00, 0x2e, 0x00, 0x35, 0x00, 0x37, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x55, 0x00, 0x00, 0x00, 0x00, 0x00 };
             NetrServerGetInfoResponse response = new NetrServerGetInfoResponse(buffer);
 
-            Assert.AreEqual((uint)101, response.InfoStruct.Level);
-            Assert.IsInstanceOfType(response.InfoStruct.Info, typeof(ServerInfo101));
-            Assert.AreEqual("192.168.1.57", ((ServerInfo101)response.InfoStruct.Info).ServerName.Value);
+            Assert.Equal((uint)101, response.InfoStruct.Level);
+            Assert.IsType<ServerInfo101>(response.InfoStruct.Info);
+            Assert.Equal("192.168.1.57", ((ServerInfo101)response.InfoStruct.Info).ServerName.Value);
         }
 
-        [TestMethod]
+        [Fact]
         public void Decode_NetrShareEnumRequest()
         {
             byte[] buffer = new byte[] {0x00, 0x00, 0x02, 0x00, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0f, 0x00, 0x00, 0x00,
@@ -49,13 +50,13 @@ namespace SMBLibrary.Tests
                                         0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00};
             NetrShareEnumRequest request = new NetrShareEnumRequest(buffer);
 
-            Assert.AreEqual(@"\\192.168.1.57", request.ServerName);
-            Assert.AreEqual((uint)1, request.InfoStruct.Level);
-            Assert.IsInstanceOfType(request.InfoStruct.Info, typeof(ShareInfo1Container));
-            Assert.AreEqual(0, ((ShareInfo1Container)request.InfoStruct.Info).Count);
+            Assert.Equal(@"\\192.168.1.57", request.ServerName);
+            Assert.Equal((uint)1, request.InfoStruct.Level);
+            Assert.IsType<ShareInfo1Container>(request.InfoStruct.Info);
+            Assert.Equal(0, ((ShareInfo1Container)request.InfoStruct.Info).Count);
         }
 
-        [TestMethod]
+        [Fact]
         public void Decode_NetrShareEnumResponse()
         {
             byte[] buffer = new byte[] {0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x04, 0x00, 0x00, 0x00,
@@ -80,13 +81,13 @@ namespace SMBLibrary.Tests
                                         0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
             NetrShareEnumResponse response = new NetrShareEnumResponse(buffer);
 
-            Assert.AreEqual((uint)4, response.TotalEntries);
-            Assert.AreEqual((uint)1, response.InfoStruct.Level);
-            Assert.IsInstanceOfType(response.InfoStruct.Info, typeof(ShareInfo1Container));
-            Assert.AreEqual(4, ((ShareInfo1Container)response.InfoStruct.Info).Count);
+            Assert.Equal((uint)4, response.TotalEntries);
+            Assert.Equal((uint)1, response.InfoStruct.Level);
+            Assert.IsType<ShareInfo1Container>(response.InfoStruct.Info);
+            Assert.Equal(4, ((ShareInfo1Container)response.InfoStruct.Info).Count);
         }
 
-        [TestMethod]
+        [Fact]
         public void Decode_NetrShareGetInfoRequest()
         {
             byte[] buffer = new byte[] {0x00, 0x00, 0x02, 0x00, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0f, 0x00, 0x00, 0x00,
@@ -96,9 +97,9 @@ namespace SMBLibrary.Tests
                                         0x61, 0x00, 0x72, 0x00, 0x65, 0x00, 0x64, 0x00, 0x00, 0x00, 0xb7, 0x6c, 0x02, 0x00, 0x00, 0x00};
             NetrShareGetInfoRequest request = new NetrShareGetInfoRequest(buffer);
 
-            Assert.AreEqual(@"\\192.168.1.52", request.ServerName);
-            Assert.AreEqual((uint)2, request.Level);
-            Assert.AreEqual("Shared", request.NetName);
+            Assert.Equal(@"\\192.168.1.52", request.ServerName);
+            Assert.Equal((uint)2, request.Level);
+            Assert.Equal("Shared", request.NetName);
         }
     }
 }

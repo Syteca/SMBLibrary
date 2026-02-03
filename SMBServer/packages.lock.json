@@ -34,7 +34,6 @@
         "type": "Project",
         "dependencies": {
           "Microsoft.Bcl.AsyncInterfaces": "[8.0.0, )",
-          "SMBLibrary.Utilities": "[1.0.0, )",
           "System.Buffers": "[4.6.0, )",
           "System.IO.Pipelines": "[8.0.0, )"
         }
@@ -45,7 +44,7 @@
       "smblibrary.win32": {
         "type": "Project",
         "dependencies": {
-          "SMBLibrary": "[1.5.4.2-syteca2, )",
+          "SMBLibrary": "[1.5.5.1-syteca1, )",
           "SMBLibrary.Utilities": "[1.0.0, )"
         }
       },
@@ -82,7 +81,6 @@
         "type": "Project",
         "dependencies": {
           "Microsoft.Bcl.AsyncInterfaces": "[8.0.0, )",
-          "SMBLibrary.Utilities": "[1.0.0, )",
           "System.Buffers": "[4.6.0, )",
           "System.IO.Pipelines": "[8.0.0, )"
         }
@@ -93,7 +91,7 @@
       "smblibrary.win32": {
         "type": "Project",
         "dependencies": {
-          "SMBLibrary": "[1.5.4.2-syteca2, )",
+          "SMBLibrary": "[1.5.5.1-syteca1, )",
           "SMBLibrary.Utilities": "[1.0.0, )"
         }
       },

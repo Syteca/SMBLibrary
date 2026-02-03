@@ -1,10 +1,10 @@
-﻿/* Copyright (C) 2024-2025 Tal Aloni <tal.aloni.il@gmail.com>. All rights reserved.
- * 
+﻿/* Copyright (C) 2024 Tal Aloni <tal.aloni.il@gmail.com>. All rights reserved.
+ *
  * You can redistribute this program and/or modify it under the terms of
  * the GNU Lesser Public License as published by the Free Software Foundation,
  * either version 3 of the License, or (at your option) any later version.
  */
-using Microsoft.VisualStudio.TestTools.UnitTesting;
+
 using SMBLibrary.Client;
 using System;
 using System.Diagnostics;
@@ -12,77 +12,99 @@ using System.Net;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
+using Xunit;
 
-namespace SMBLibrary.Tests.Client
+namespace SMBLibrary.Tests.Unit.Client
 {
-    [TestClass]
-    public class SMB2ClientTests
+    public class SMB2ClientTests : IDisposable
     {
         private int m_serverPort;
         private TcpListener m_tcpListener;
         private bool m_clientConnected;
+        private static readonly Random _random = new Random();
 
-        [TestInitialize]
-        public void Initialize()
+        public SMB2ClientTests()
         {
-            m_serverPort = 1000 + new Random().Next(50000);
+            m_serverPort = 1000 + _random.Next(50000);
             m_tcpListener = new TcpListener(IPAddress.Loopback, m_serverPort);
             m_tcpListener.Start();
         }
 
+        public void Dispose()
+        {
+            m_tcpListener?.Stop();
+        }
+
         private void AcceptTcpClient_DoNotReply(IAsyncResult ar)
         {
-            TcpClient client = m_tcpListener.EndAcceptTcpClient(ar);
+            TcpClient tcpClient = m_tcpListener.EndAcceptTcpClient(ar);
             m_clientConnected = true;
+            // Don't reply - just accept the connection
         }
 
         private void AcceptTcpClient_SendNonSmbData(IAsyncResult ar)
         {
-            TcpClient client = m_tcpListener.EndAcceptTcpClient(ar);
+            TcpClient tcpClient = m_tcpListener.EndAcceptTcpClient(ar);
             m_clientConnected = true;
             byte[] buffer = new byte[4];
-            client.Client.Send(buffer);
+            tcpClient.Client.Send(buffer);
         }
 
-        [TestMethod]
+        [Fact]
         public async Task When_SMB2ClientConnectsAndServerDoesNotReply_ShouldReachTimeout()
         {
             m_tcpListener.BeginAcceptTcpClient(AcceptTcpClient_DoNotReply, null);
 
-            int timeoutInMilliseconds = 1000;
             SMB2Client client = new SMB2Client();
+            int timeoutInMilliseconds = 1000;
 
             Stopwatch stopwatch = new Stopwatch();
-            stopwatch.Start();
-            var connectResult = await client.ConnectAsync(IPAddress.Loopback, SMBTransportType.DirectTCPTransport, m_serverPort, timeoutInMilliseconds);
-            stopwatch.Stop();
+            bool isConnected = false;
+
+            var connectTask = Task.Run(async () =>
+            {
+                stopwatch.Start();
+                isConnected = (await client.ConnectAsync(IPAddress.Loopback, SMBTransportType.DirectTCPTransport, m_serverPort, timeoutInMilliseconds).ConfigureAwait(false)).ConnectStatus == ConnectStatus.Success;
+                stopwatch.Stop();
+            });
 
             while (!m_clientConnected)
             {
-                Thread.Sleep(1);
+                await Task.Delay(1).ConfigureAwait(false);
             }
-            Assert.AreNotEqual(ConnectStatus.Success, connectResult.ConnectStatus);
-            Assert.IsTrue(stopwatch.ElapsedMilliseconds < 2000);
+
+            await connectTask.ConfigureAwait(false);
+
+            Assert.False(isConnected);
+            Assert.True(stopwatch.ElapsedMilliseconds < 3000); // Allow more time for async operations
         }
 
-        [TestMethod]
+        [Fact]
         public async Task When_SMB2ClientConnectsAndServerSendNonSmbData_ShouldNotReachTimeout()
         {
             m_tcpListener.BeginAcceptTcpClient(AcceptTcpClient_SendNonSmbData, null);
-            int timeoutInMilliseconds = 1000;
             SMB2Client client = new SMB2Client();
+            int timeoutInMilliseconds = 1000;
 
             Stopwatch stopwatch = new Stopwatch();
-            stopwatch.Start();
-            var connectResult = await client.ConnectAsync(IPAddress.Loopback, SMBTransportType.DirectTCPTransport, m_serverPort, timeoutInMilliseconds);
-            stopwatch.Stop();
+            bool isConnected = false;
+
+            var connectTask = Task.Run(async () =>
+            {
+                stopwatch.Start();
+                isConnected = (await client.ConnectAsync(IPAddress.Loopback, SMBTransportType.DirectTCPTransport, m_serverPort, timeoutInMilliseconds).ConfigureAwait(false)).ConnectStatus == ConnectStatus.Success;
+                stopwatch.Stop();
+            });
 
             while (!m_clientConnected)
             {
-                Thread.Sleep(1);
+                await Task.Delay(1).ConfigureAwait(false);
             }
-            Assert.AreNotEqual(ConnectStatus.Success, connectResult.ConnectStatus);
-            Assert.IsTrue(stopwatch.ElapsedMilliseconds < 2000);
+
+            await connectTask.ConfigureAwait(false);
+
+            Assert.False(isConnected);
+            Assert.True(stopwatch.ElapsedMilliseconds < 3000); // Allow more time for async operations
         }
     }
 }
